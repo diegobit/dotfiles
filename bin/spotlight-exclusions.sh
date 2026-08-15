@@ -62,10 +62,6 @@ FIXED_EXCLUSIONS=(
     "$HOME/dotfiles/.config/colima/_lima"
     "$HOME/.config/colima"
     "$HOME/Library/Caches/colima"
-
-    # Heavy local project datasets
-    "$HOME/code/project/dataset_creation"
-    "$HOME/code/project/generate-wav"
 )
 
 # Dynamic dependency/build patterns to exclude inside $CODE_DIR
