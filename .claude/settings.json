@@ -16,6 +16,10 @@
       "Bash(ls -la /path/to/project/backend/src/main/resources/db/changelog/*.xml)",
       "Bash(ls -1 /path/to/project/backend/src/main/java/com/example/app/services/*.java)"
     ],
+    "deny": [
+      "mcp__raindrop__delete_collections",
+      "mcp__raindrop__delete_tags"
+    ],
     "defaultMode": "auto"
   },
   "model": "sonnet",
