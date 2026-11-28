@@ -31,8 +31,31 @@
     "type": "command",
     "command": "sh /Users/diego/.claude/statusline-command.sh"
   },
-  "enabledPlugins": {},
+  "enabledPlugins": {
+    "design@synced": false,
+    "cc-plugin-plugin-authoring@builtin": false,
+    "cc-plugin-telemetry@builtin": false
+  },
   "extraKnownMarketplaces": {},
+  "deniedMcpServers": [
+    { "serverName": "claude.ai Microsoft 365" },
+    { "serverName": "claude.ai New Relic" },
+    { "serverName": "claude.ai New Relic (2)" },
+    { "serverName": "claude.ai Swagger" },
+    { "serverName": "claude.ai Atlassian MCP" },
+    { "serverName": "claude.ai Atlassian Rovo" },
+    { "serverName": "claude.ai Gamma" },
+    { "serverName": "claude.ai Linear" },
+    { "serverName": "claude.ai Adobe Journey Optimizer" },
+    { "serverName": "claude.ai Adobe for creativity" },
+    { "serverName": "claude.ai Adobe Marketing Agent" },
+    { "serverName": "claude.ai Higgsfield" },
+    { "serverName": "claude.ai Miro" },
+    { "serverName": "claude.ai Slack" },
+    { "serverName": "claude.ai Figma" },
+    { "serverName": "claude.ai Helix PM" },
+    { "serverName": "claude.ai Google Cloud BigQuery" }
+  ],
   "effortLevel": "high",
   "awaySummaryEnabled": false,
   "tui": "fullscreen",
