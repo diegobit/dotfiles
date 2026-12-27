@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+patch="$(dirname "$(realpath "$0")")/../utils/t3code/sidebar.patch"
+root="$HOME/Library/Application Support/t3-custom"
+mkdir -p "$root/builds"
+cd "$root"
+test -s "$patch"
+if [[ -L current || ( -e current && ! -f current/index.html ) ]]; then
+  echo "Unexpected frontend directory: $root/current" >&2
+  exit 1
+fi
+version() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '/Applications/T3 Code (Beta).app/Contents/Info.plist'
+}
+tag=v$(version)
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || exit 1
+if [[ ! -d upstream/.git ]]; then
+  git clone --depth 1 --branch "$tag" https://github.com/pingdotgg/t3code.git upstream
+fi
+if ! git -C upstream show-ref --verify --quiet "refs/tags/$tag"; then
+  git -C upstream fetch --depth 1 https://github.com/pingdotgg/t3code.git "refs/tags/$tag:refs/tags/$tag"
+fi
+stage=$(mktemp -d "$root/stage.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+git -C upstream archive "$tag" | tar -xf - -C "$stage"
+cd "$stage"
+git init -q
+git apply --check "$patch"
+git apply "$patch"
+pnpm install --frozen-lockfile
+export PATH="$stage/node_modules/.bin:$PATH"
+files=()
+while IFS= read -r path; do files+=("$path"); done < <(git apply --numstat "$patch" | cut -f3)
+effect-tsgo vp check "${files[@]}"
+cd apps/web
+node_modules/.bin/playwright install chromium --only-shell
+../../node_modules/.bin/vp test run \
+  src/components/Sidebar.browser.test.tsx \
+  src/components/chat/ThreadDetailsPanel.browser.test.tsx \
+  src/components/chat/ThreadDetailsCard.browser.test.tsx \
+  src/components/usage/UsageLimitsPooled.browser.test.tsx
+../../node_modules/.bin/vp build
+test -s dist/index.html
+[[ v$(version) == "$tag" ]] || { echo "App updated during build" >&2; exit 1; }
+# Desktop resolves symlinks before watching the build. Swap real directories
+# on the same volume so readers never see an incomplete build.
+printf '%s\n' "$tag" > dist/.t3-version
+python3 - "$root" <<'PYTHON'
+import ctypes
+import os
+from pathlib import Path
+import sys
+import time
+
+root = Path(sys.argv[1])
+current = root / "current"
+new = Path("dist").resolve()
+if not current.exists():
+    new.rename(current)
+else:
+    archive = root / "builds" / time.strftime("previous-%Y%m%d-%H%M%S")
+    if archive.exists():
+        raise SystemExit(f"Backup exists: {archive}")
+    # macOS renamex_np with RENAME_SWAP.
+    swap = ctypes.CDLL(None, use_errno=True).renamex_np
+    if swap(os.fsencode(new), os.fsencode(current), 2):
+        raise OSError(ctypes.get_errno(), "Cannot swap frontend directories")
+    new.rename(archive)
+    print(f"Previous build: {archive}")
+print(current)
+PYTHON

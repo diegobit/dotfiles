@@ -1,0 +1,1138 @@
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index 32047c88..1b105c07 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
+   });
+ });
+ 
+-it("hides and restores an environment's threads and drafts from the project picker", async () => {
++it("hides and restores an environment's threads and drafts from the environment picker", async () => {
+   using stack = new DisposableStack();
+   const style = document.createElement("style");
+   style.textContent = appCss;
+@@ -197,13 +197,48 @@ it("hides and restores an environment's threads and drafts from the project pick
+   const remoteThread = screen.getByText("Thread 1").first();
+   await expect.element(draft).toBeInTheDocument();
+   await expect.element(remoteThread).toBeInTheDocument();
+-  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
+-  await page.getByRole("button", { name: "All environments" }).click();
+-  await page.getByRole("checkbox", { name: "Studio" }).click();
++  const shortcut = (letter: string) =>
++    userEvent.keyboard(`{Meta>}{Shift>}[Key${letter}]{/Shift}{/Meta}`);
++  await expect
++    .element(screen.getByRole("button", { name: "Add project", exact: true }))
++    .not.toBeInTheDocument();
++  await shortcut("I");
++  await expect.element(page.getByPlaceholder("Search projects...")).toBeVisible();
++  vi.mocked(openCommandPalette).mockClear();
++  await page.getByRole("option", { name: "Add project" }).click();
++  expect(openCommandPalette).toHaveBeenCalledWith({ open: "add-project" });
++  await shortcut("U");
++  const laptop = page.getByRole("checkbox", { name: "Laptop" });
++  const studio = page.getByRole("checkbox", { name: "Studio" });
++  await expect.element(laptop).toBeChecked();
++  await expect.element(studio).toBeChecked();
++  await laptop.click();
++  await expect.element(laptop).toBeChecked();
++  await expect.element(studio).not.toBeChecked();
+   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+   await expect.element(remoteThread).not.toBeInTheDocument();
+   await expect.element(draft).not.toBeInTheDocument();
+-  await page.getByRole("checkbox", { name: "All environments" }).click();
++  await studio.click();
++  await expect.element(laptop).toBeChecked();
++  await expect.element(studio).toBeChecked();
++  await laptop.click();
++  await userEvent.keyboard("{Escape}");
++  const tag = screen.getByRole("button", { name: "Show all environments Laptop" });
++  await expect.element(tag).toBeVisible();
++  useUiStateStore.setState({ sidebarProjectScopeKeys: [`local:${local.workspaceRoot}`] });
++  const projectTag = screen.getByRole("button", { name: /Show all projects/ });
++  await expect.element(projectTag).toBeVisible();
++  await tag.click();
++  await expect.element(tag).not.toBeInTheDocument();
++  await expect.element(projectTag).toBeVisible();
++  await expect.element(remoteThread).not.toBeInTheDocument();
++  await projectTag.click();
++  await expect.element(remoteThread).toBeInTheDocument();
++  await shortcut("U");
++  await laptop.click();
++  await userEvent.keyboard("{Escape}");
++  await shortcut("Y");
++  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+   await expect.element(remoteThread).toBeInTheDocument();
+   await expect.element(draft).toBeInTheDocument();
+ });
+@@ -236,7 +271,7 @@ it("offers a way back when the environment filter hides every thread", async ()
+   await expect
+     .element(screen.getByText("No threads in the selected environments"))
+     .toBeInTheDocument();
+-  await screen.getByRole("button", { name: "Show all environments" }).click();
++  await screen.getByRole("button", { name: "Show all environments", exact: true }).click();
+   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
+ });
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e10970..f90f7da7 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -81,7 +81,7 @@ import {
+ } from "@t3tools/client-runtime/environment";
+ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+ 
+-import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
++import { ChevronDownIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
+ import {
+   memo,
+   useEffect,
+@@ -277,7 +277,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+-import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
++import { ProjectScopeIcon, SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+ import {
+   composerDraftHasUserContent,
+   DraftId,
+@@ -1139,6 +1139,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
+   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
++  const environmentTriggerRef = useRef<HTMLButtonElement>(null);
+   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
+   const [searchFocused, setSearchFocused] = useState(false);
+   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+@@ -3662,6 +3663,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       handleThreadContextMenu(threadRef, position, source, true),
+   );
+ 
++  const handleScopeShortcut = useStableCallback((event: KeyboardEvent) => {
++    if (!event.metaKey || !event.shiftKey || event.altKey || event.ctrlKey || event.isComposing)
++      return false;
++    switch (event.code) {
++      case "KeyI":
++      case "KeyU": {
++        const button =
++          event.code === "KeyI" ? projectScopeTriggerRef.current : environmentTriggerRef.current;
++        if (!button) return false;
++        button.focus();
++        button.click();
++        break;
++      }
++      case "KeyY":
++        changeEnvironmentFilter(new Set());
++        setProjectScopeKeys([]);
++        break;
++      default:
++        return false;
++    }
++    event.preventDefault();
++    event.stopPropagation();
++    return true;
++  });
++
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
+   useEffect(() => {
+     const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
+@@ -3669,6 +3695,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         return;
+       }
+       if (isInsideKeybindingCapture(event.target)) return;
++      if (capture && handleScopeShortcut(event)) return;
+       const command = resolveShortcutCommand(event, keybindings, {
+         platform: navigator.platform,
+         matchCommand: (candidate) =>
+@@ -3718,6 +3745,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     };
+   }, [
+     draftIdByRowKey,
++    handleScopeShortcut,
+     keybindings,
+     navigateToDraft,
+     navigateToThread,
+@@ -3739,6 +3767,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+ 
+   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+   const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
++  const environmentTag = hasEnvironmentFilter
++    ? environments
++        .filter((env) => !excludedEnvironmentIds.has(env.environmentId))
++        .map((env) => env.label)
++        .join(", ") || gt`No environments`
++    : null;
+   const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
+     hasEnvironmentFilter,
+     scopeGroups.length,
+@@ -3816,6 +3850,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               projectScope={
+                 <SidebarProjectScopeMenu
+                   triggerRef={projectScopeTriggerRef}
++                  environmentTriggerRef={environmentTriggerRef}
+                   environments={environments}
+                   excludedEnvironmentIds={excludedEnvironmentIds}
+                   onChangeEnvironmentFilter={changeEnvironmentFilter}
+@@ -3847,32 +3882,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               searchHighlight={searchHighlight}
+               onClearSearch={clearThreadSearch}
+             />
+-            {scopedProjectGroups.length > 0 && !showEmptyState ? (
+-              <div className="mt-1 flex px-2">
+-                <SharedTooltipTrigger
+-                  label={<T>Show all projects</T>}
+-                  render={
+-                    <Button
+-                      variant="outline"
+-                      size="xs"
+-                      className="max-w-full"
+-                      onClick={(event) => {
+-                        setProjectScopeKeys([]);
+-                        // Clearing unmounts this button; keyboard clicks (detail 0) keep focus in the header.
+-                        if (event.detail === 0) projectScopeTriggerRef.current?.focus();
+-                      }}
+-                    />
+-                  }
+-                >
+-                  <span className="sr-only">
+-                    <T>Show all projects</T>
+-                  </span>
+-                  <ListFilterIcon aria-hidden />
+-                  <span className="truncate" dir="auto">
+-                    {scopedProjectGroups.map((project) => project.displayName).join(", ")}
+-                  </span>
+-                  <XIcon aria-hidden />
+-                </SharedTooltipTrigger>
++            {environmentTag || (scopedProjectGroups.length > 0 && !showEmptyState) ? (
++              <div className="mt-1 flex flex-wrap gap-1 px-2">
++                {environmentTag ? (
++                  <SharedTooltipTrigger
++                    label={<T>Show all environments</T>}
++                    render={
++                      <Button
++                        variant="outline"
++                        size="xs"
++                        className="max-w-full"
++                        onClick={(event) => {
++                          changeEnvironmentFilter(new Set());
++                          // Clearing unmounts this button; keyboard clicks (detail 0) keep focus in the header.
++                          if (event.detail === 0) environmentTriggerRef.current?.focus();
++                        }}
++                      />
++                    }
++                  >
++                    <span className="sr-only">
++                      <T>Show all environments</T>
++                    </span>
++                    <MonitorIcon aria-hidden />
++                    <span className="truncate" dir="auto">
++                      {environmentTag}
++                    </span>
++                    <XIcon aria-hidden />
++                  </SharedTooltipTrigger>
++                ) : null}
++                {scopedProjectGroups.length > 0 && !showEmptyState ? (
++                  <SharedTooltipTrigger
++                    label={<T>Show all projects</T>}
++                    render={
++                      <Button
++                        variant="outline"
++                        size="xs"
++                        className="max-w-full"
++                        onClick={(event) => {
++                          setProjectScopeKeys([]);
++                          // Clearing unmounts this button; keyboard clicks (detail 0) keep focus in the header.
++                          if (event.detail === 0) projectScopeTriggerRef.current?.focus();
++                        }}
++                      />
++                    }
++                  >
++                    <span className="sr-only">
++                      <T>Show all projects</T>
++                    </span>
++                    <ProjectScopeIcon scopedProjectGroups={scopedProjectGroups} />
++                    <span className="truncate" dir="auto">
++                      {scopedProjectGroups.map((project) => project.displayName).join(", ")}
++                    </span>
++                    <XIcon aria-hidden />
++                  </SharedTooltipTrigger>
++                ) : null}
+               </div>
+             ) : null}
+           </SidebarGroup>
+diff --git a/apps/web/src/components/chat/DiegoUsage.tsx b/apps/web/src/components/chat/DiegoUsage.tsx
+new file mode 100644
+index 00000000..8f8aae7f
+--- /dev/null
++++ b/apps/web/src/components/chat/DiegoUsage.tsx
+@@ -0,0 +1,256 @@
++import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
++import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
++import { barColor } from "../usage/UsageLimits";
++import { useAtomValue } from "@effect/atom-react";
++import {
++  collectLimitAccounts,
++  collectHttpQuotaSources,
++  remainingPercent,
++  sortUsageWindows,
++  usageLimitDisplayPercent,
++} from "@t3tools/shared/usageLimits";
++import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
++import * as Schema from "effect/Schema";
++import { useGT, useMessages } from "gt-react";
++import { GaugeIcon, SlidersHorizontalIcon, CheckIcon } from "lucide-react";
++import { useState } from "react";
++import { useLocalStorage } from "../../hooks/useLocalStorage";
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { useClientSettings } from "../../hooks/useSettings";
++import { environmentPresentations } from "../../state/presentation";
++import { providerClients } from "../settings/providerDriverMeta";
++import { Button } from "../ui/button";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { Checkbox } from "../ui/checkbox";
++import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
++import { ThreadDetailsSection } from "./ThreadDetailsSection";
++
++function compactPeriod(window: ServerProviderUsageWindow) {
++  const minutes = window.windowDurationMins;
++  if (minutes && minutes % 1440 === 0) return `${minutes / 1440}D`;
++  if (minutes && minutes % 60 === 0) return `${minutes / 60}H`;
++  if (minutes) return `${minutes}min`;
++  if (window.kind === "weekly") return "7D";
++  if (window.kind === "monthly") return "1M";
++  return window.label;
++}
++
++const meterColors = new Map([
++  ["codex ait", "#80b3e8"],
++  ["codex dg", "#ded4df"],
++  ["claude", "#df927a"],
++  ["antigravity", "#b19ae5"],
++]);
++
++const windowSchema = Schema.Record(Schema.String, Schema.Boolean);
++const hiddenSchema = Schema.Array(Schema.String);
++export function useDiegoUsageVisible() {
++  return useLocalStorage("t3code:diego:usage-visible", true, Schema.Boolean);
++}
++
++export function DiegoUsage() {
++  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
++  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
++  return <DiegoUsageList presentations={presentations} showUsed={showUsed} />;
++}
++
++export function DiegoUsageList({
++  presentations,
++  showUsed,
++}: {
++  presentations: Parameters<typeof collectLimitAccounts>[0];
++  showUsed: boolean;
++}) {
++  const gt = useGT();
++  const m = useMessages();
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const [editing, setEditing] = useState(false);
++  const [hidden, setHidden] = useLocalStorage("t3code:diego:hidden-accounts", [], hiddenSchema);
++  const [choices, setChoices] = useLocalStorage("t3code:diego:windows", {}, windowSchema);
++  const accounts = [
++    ...collectLimitAccounts(presentations).map((account) => {
++      const provider = providerClients.get(account.driver)?.label ?? String(account.driver);
++      return {
++        id: "provider:" + account.key,
++        name: account.displayName ?? provider,
++        detail:
++          account.environments.map((env) => env.label).join(", ") ||
++          account.sourceLabel ||
++          provider,
++        driver: account.driver,
++        color:
++          meterColors.get((account.displayName ?? provider).trim().toLowerCase()) ??
++          normalizeProviderAccentColor(account.accentColor) ??
++          barColor(account.driver),
++        windows: sortUsageWindows(account.driver, account.limits.windows),
++      };
++    }),
++    ...collectHttpQuotaSources(presentations).flatMap((source) =>
++      (source.quotaAccounts ?? []).map((account) => ({
++        id: JSON.stringify(["quota", source.key, account.id]),
++        name: account.label,
++        detail: source.label,
++        driver: null,
++        color: "currentColor",
++        windows: account.windows,
++      })),
++    ),
++  ];
++  const rows = accounts.map((row) => {
++    // Antigravity can report several session/weekly pairs, one per model family.
++    const defaults = new Set(
++      ["session", "weekly"]
++        .map(
++          (kind) =>
++            row.windows.find((w) => w.label.trim().toLowerCase() === kind) ??
++            row.windows.find((w) => w.kind === kind),
++        )
++        .filter(Boolean),
++    );
++    const windows = row.windows.map((window) => {
++      const key = JSON.stringify([row.id, window.kind, window.id]);
++      const enabled =
++        choices[key] ??
++        (row.driver !== "antigravity" || defaults.size === 0 || defaults.has(window));
++      return { window, key, enabled };
++    });
++    return { ...row, windows: editing ? windows : windows.filter((w) => w.enabled) };
++  });
++  const visible = rows.filter(
++    (row) => editing || (!hidden.includes(row.id) && row.windows.length > 0),
++  );
++  const action = editing ? gt`Fine` : gt`Scegli provider`;
++  const settings = (
++    <Button
++      size="icon-xs"
++      className="ml-auto shrink-0"
++      variant="ghost-muted"
++      aria-label={action}
++      aria-expanded={editing}
++      onClick={() => setEditing(!editing)}
++    >
++      {editing ? <CheckIcon /> : <SlidersHorizontalIcon />}
++    </Button>
++  );
++  return (
++    <ThreadDetailsSection
++      headingId="diego-usage"
++      title={gt`Usage limits (extended)`}
++      showHeading={false}
++    >
++      <div
++        className={
++          editing || visible.length < 2
++            ? "space-y-1.5 px-2.5 text-2xs"
++            : "grid grid-cols-2 gap-x-4 gap-y-3 px-2.5 text-2xs"
++        }
++      >
++        {visible.length === 0 && (
++          <div className="flex items-center gap-1 text-muted-foreground">
++            {rows.length ? gt`Nessun provider selezionato` : gt`Nessun limite disponibile`}
++            {settings}
++          </div>
++        )}
++        {visible.map((row, index) => {
++          const duplicate = rows.some((other) => other !== row && other.name === row.name);
++          const label = duplicate ? row.name + " · " + row.detail : row.name;
++          const name = (
++            <>
++              {row.driver ? (
++                <ProviderInstanceIcon
++                  driverKind={row.driver}
++                  displayName={row.name}
++                  className="size-3.5 shrink-0"
++                  iconClassName="size-3.5"
++                />
++              ) : (
++                <GaugeIcon className="size-3.5" />
++              )}
++              <SharedTooltipTrigger
++                render={<span className="truncate" />}
++                label={duplicate ? label : label + " · " + row.detail}
++              >
++                {label}
++              </SharedTooltipTrigger>
++            </>
++          );
++          return editing ? (
++            <div key={row.id}>
++              <div className="flex items-center gap-1">
++                <label className="flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-2">
++                  <Checkbox
++                    checked={!hidden.includes(row.id)}
++                    onCheckedChange={(checked) =>
++                      setHidden((prev) =>
++                        checked ? prev.filter((id) => id !== row.id) : [...prev, row.id],
++                      )
++                    }
++                  />
++                  {name}
++                </label>
++                {index === 0 && settings}
++              </div>
++              {!hidden.includes(row.id) && (
++                <div className="ml-5 grid grid-cols-2 gap-x-1">
++                  {row.windows.map(({ window, key, enabled }) => (
++                    <label
++                      key={key}
++                      className="flex min-h-6 min-w-0 cursor-pointer items-center gap-1.5 text-muted-foreground"
++                    >
++                      <Checkbox
++                        checked={enabled}
++                        onCheckedChange={(checked) =>
++                          setChoices((prev) => ({ ...prev, [key]: checked }))
++                        }
++                      />
++                      <span className="wrap-anywhere">{window.label}</span>
++                    </label>
++                  ))}
++                </div>
++              )}
++            </div>
++          ) : (
++            <div key={row.id} className="min-w-0 space-y-1">
++              <div className="flex h-5 items-center gap-1.5 text-xs font-medium">
++                {name}
++                {index === Math.min(1, visible.length - 1) && settings}
++              </div>
++              <div className="grid gap-1">
++                {row.windows.map(({ window, key }) => {
++                  const left = remainingPercent(window);
++                  const value = usageLimitDisplayPercent(left, showUsed);
++                  const reset = formatResetsIn(window, now, m);
++                  return (
++                    <SharedTooltipTrigger
++                      key={key}
++                      label={[window.label, value + "%", showUsed ? gt`Usato` : gt`Residuo`, reset]
++                        .filter(Boolean)
++                        .join(" · ")}
++                      render={
++                        <div className="flex min-w-0 items-center gap-1.5 text-2xs leading-4 tabular-nums" />
++                      }
++                    >
++                      <span className="max-w-[35%] truncate text-muted-foreground">
++                        {compactPeriod(window)}
++                      </span>
++                      <span className="h-[3px] min-w-0 flex-1 rounded-full bg-current/15">
++                        <span
++                          aria-hidden
++                          className="block h-full rounded-full"
++                          style={{ width: value + "%", backgroundColor: row.color, opacity: 0.88 }}
++                        />
++                      </span>
++                      <span className="w-[33px] shrink-0 text-right text-foreground/85">
++                        {value}%
++                      </span>
++                    </SharedTooltipTrigger>
++                  );
++                })}
++              </div>
++            </div>
++          );
++        })}
++      </div>
++    </ThreadDetailsSection>
++  );
++}
+diff --git a/apps/web/src/components/chat/ThreadDetailsItemsMenu.tsx b/apps/web/src/components/chat/ThreadDetailsItemsMenu.tsx
+index 772f0534..eb132b20 100644
+--- a/apps/web/src/components/chat/ThreadDetailsItemsMenu.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsItemsMenu.tsx
+@@ -1,3 +1,4 @@
++import { useDiegoUsageVisible } from "./DiegoUsage";
+ import { T, useMessages } from "gt-react";
+ import {
+   getClientSettings,
+@@ -19,6 +20,7 @@ import {
+ export function ThreadDetailsItemsMenuItems() {
+   const visibility = useClientSettings(resolveThreadDetailsVisibility);
+   const order = useClientSettings(resolveThreadDetailsOrder);
++  const [diego, setDiego] = useDiegoUsageVisible();
+   const m = useMessages();
+   return (
+     <>
+@@ -39,13 +41,21 @@ export function ThreadDetailsItemsMenuItems() {
+             {m(item.label)}
+           </MenuCheckboxItem>
+         ))}
++        <MenuCheckboxItem checked={diego} onCheckedChange={setDiego}>
++          <T>Usage limits (extended)</T>
++        </MenuCheckboxItem>
+       </MenuGroup>
+       <MenuSeparator />
+       <MenuItem
+         disabled={
+-          isDefaultThreadDetailsVisibility(visibility) && isDefaultThreadDetailsOrder(order)
++          diego &&
++          isDefaultThreadDetailsVisibility(visibility) &&
++          isDefaultThreadDetailsOrder(order)
+         }
+-        onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
++        onClick={() => {
++          setDiego(true);
++          updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
++        }}
+       >
+         <T>Reset to default</T>
+       </MenuItem>
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+index 9905562a..f7e55eee 100644
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+@@ -1,3 +1,4 @@
++import { DiegoUsage, useDiegoUsageVisible } from "./DiegoUsage";
+ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { EditorId } from "@t3tools/contracts/editor";
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+@@ -110,6 +111,7 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
+ );
+ 
+ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
++  const [diego] = useDiegoUsageVisible();
+   const visible = useClientSettings(resolveThreadDetailsVisibility);
+   const order = useClientSettings(resolveThreadDetailsOrder);
+   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+@@ -179,7 +181,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+       anchor={props.anchor}
+       handle={props.handle}
+-      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
++      contentKey={`${diego}:${order.join()}:${THREAD_DETAILS_ITEMS.filter(
++        (item) => visible[item.id],
++      )
+         .map((item) => item.id)
+         .join()}:${showChanges}`}
+       onContextMenu={(event) => {
+@@ -343,13 +347,19 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+             visible.tasks && props.taskList ? (
+               <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
+             ) : null,
+-          usage: visible.usage ? (
+-            <ThreadDetailsUsage
+-              {...props.usage}
+-              environmentId={props.environmentId}
+-              cwd={props.gitCwd}
+-            />
+-          ) : null,
++          usage:
++            visible.usage || diego ? (
++              <>
++                {visible.usage ? (
++                  <ThreadDetailsUsage
++                    {...props.usage}
++                    environmentId={props.environmentId}
++                    cwd={props.gitCwd}
++                  />
++                ) : null}
++                {diego ? <DiegoUsage /> : null}
++              </>
++            ) : null,
+           context:
+             visible.context && props.usage.contextWindow ? (
+               <ThreadDetailsContext usage={props.usage.contextWindow} />
+diff --git a/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx b/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx
+index 24050b1a..f9cf5e07 100644
+--- a/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx
++++ b/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx
+@@ -1,14 +1,10 @@
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+ import { useGT } from "gt-react";
+-import { ChevronDownIcon, ChevronUpIcon, ServerIcon } from "lucide-react";
+-import { useId, useState } from "react";
+-
+ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+ import { Checkbox } from "../ui/checkbox";
+ 
+ export function SidebarEnvironmentFilter(props: {
+-  readonly label: string;
+   readonly selectedCount: number;
+   readonly environments: readonly {
+     readonly environmentId: EnvironmentId;
+@@ -21,81 +17,62 @@ export function SidebarEnvironmentFilter(props: {
+ }) {
+   const gt = useGT();
+   const allSelected = props.selectedCount === props.environments.length;
+-  const [expanded, setExpanded] = useState(!allSelected);
+-  const panelId = useId();
+-
+   return (
+-    <div className="shrink-0 border-t border-border/70 p-1">
+-      <button
+-        type="button"
+-        aria-expanded={expanded}
+-        aria-controls={panelId}
+-        onClick={() => setExpanded((value) => !value)}
+-        className="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7 sm:text-sm"
++    <div className="p-1">
++      <div
++        role="group"
++        aria-label={gt`Filter environments`}
++        className="max-h-[min(14rem,calc(var(--available-height)-1rem))] overflow-y-auto"
+       >
+-        <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+-        <span dir="auto" className="min-w-0 flex-1 truncate">
+-          {props.label}
+-        </span>
+-        {expanded ? (
+-          <ChevronUpIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+-        ) : (
+-          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+-        )}
+-      </button>
+-      {expanded ? (
+-        <div
+-          id={panelId}
+-          role="group"
+-          aria-label={gt`Filter environments`}
+-          className="max-h-[min(14rem,calc(var(--available-height)-10rem))] overflow-y-auto"
+-        >
+-          <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
++        <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
++          <Checkbox
++            checked={allSelected}
++            indeterminate={!allSelected && props.selectedCount > 0}
++            onCheckedChange={(checked) =>
++              props.onChange(
++                checked
++                  ? new Set()
++                  : new Set([
++                      ...props.excludedEnvironmentIds,
++                      ...props.environments.map((environment) => environment.environmentId),
++                    ]),
++              )
++            }
++          />
++          <span>{gt`All environments`}</span>
++        </label>
++        {props.environments.map((environment) => (
++          <label
++            key={environment.environmentId}
++            className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm"
++          >
+             <Checkbox
+-              checked={allSelected}
+-              indeterminate={!allSelected && props.selectedCount > 0}
+-              onCheckedChange={(checked) =>
+-                props.onChange(
+-                  checked
+-                    ? new Set()
+-                    : new Set([
+-                        ...props.excludedEnvironmentIds,
+-                        ...props.environments.map((environment) => environment.environmentId),
+-                      ]),
+-                )
+-              }
++              checked={!props.excludedEnvironmentIds.has(environment.environmentId)}
++              onCheckedChange={(checked) => {
++                const next = new Set(props.excludedEnvironmentIds);
++                if (allSelected) {
++                  for (const { environmentId } of props.environments) {
++                    if (environmentId !== environment.environmentId) next.add(environmentId);
++                  }
++                } else if (checked) next.delete(environment.environmentId);
++                else next.add(environment.environmentId);
++                props.onChange(next);
++              }}
++            />
++            <EnvironmentMachineIcon
++              aria-hidden
++              kind={props.machineByEnvironmentId.get(environment.environmentId) ?? "server"}
++              className="size-3.5 shrink-0 text-muted-foreground"
+             />
+-            <span>{gt`All environments`}</span>
++            <span dir="auto" className="min-w-0 flex-1 truncate">
++              {environment.label}
++            </span>
++            {environment.environmentId === props.primaryEnvironmentId ? (
++              <span className="text-xs text-muted-foreground">{gt`This machine`}</span>
++            ) : null}
+           </label>
+-          {props.environments.map((environment) => (
+-            <label
+-              key={environment.environmentId}
+-              className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm"
+-            >
+-              <Checkbox
+-                checked={!props.excludedEnvironmentIds.has(environment.environmentId)}
+-                onCheckedChange={(checked) => {
+-                  const next = new Set(props.excludedEnvironmentIds);
+-                  if (checked) next.delete(environment.environmentId);
+-                  else next.add(environment.environmentId);
+-                  props.onChange(next);
+-                }}
+-              />
+-              <EnvironmentMachineIcon
+-                aria-hidden
+-                kind={props.machineByEnvironmentId.get(environment.environmentId) ?? "server"}
+-                className="size-3.5 shrink-0 text-muted-foreground"
+-              />
+-              <span dir="auto" className="min-w-0 flex-1 truncate">
+-                {environment.label}
+-              </span>
+-              {environment.environmentId === props.primaryEnvironmentId ? (
+-                <span className="text-xs text-muted-foreground">{gt`This machine`}</span>
+-              ) : null}
+-            </label>
+-          ))}
+-        </div>
+-      ) : null}
++        ))}
++      </div>
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
+index 9c1e0b62..bdc7b3ad 100644
+--- a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
++++ b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
+@@ -4,7 +4,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+ import { part, plural, T, useGT } from "gt-react";
+-import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
++import {
++  CheckIcon,
++  FolderIcon,
++  FolderPlusIcon,
++  FoldersIcon,
++  MonitorIcon,
++  SettingsIcon,
++} from "lucide-react";
+ import {
+   type KeyboardEvent as ReactKeyboardEvent,
+   type MouseEvent as ReactMouseEvent,
+@@ -27,6 +34,7 @@ import { ProjectFavicon } from "../ProjectFavicon";
+ import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
+ import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
+ import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
++import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
+ import { Button } from "../ui/button";
+ import {
+   Combobox,
+@@ -65,6 +73,7 @@ function ProjectScopeRowIcon(props: {
+ }
+ 
+ export interface SidebarProjectScopeMenuProps {
++  readonly environmentTriggerRef: RefObject<HTMLButtonElement | null>;
+   readonly triggerRef: RefObject<HTMLButtonElement | null>;
+   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
+   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
+@@ -87,6 +96,7 @@ export interface SidebarProjectScopeMenuProps {
+  * list work out of `Sidebar` so opening or filtering never re-renders thread rows.
+  */
+ export function SidebarProjectScopeMenu({
++  environmentTriggerRef,
+   triggerRef,
+   environments,
+   excludedEnvironmentIds,
+@@ -225,7 +235,7 @@ export function SidebarProjectScopeMenu({
+     scopeGroups,
+   };
+ 
+-  return (
++  const projectMenu = (
+     <Combobox
+       items={orderedKeys}
+       filteredItems={filteredKeys}
+@@ -271,57 +281,12 @@ export function SidebarProjectScopeMenu({
+     >
+       <ComboboxTrigger
+         ref={triggerRef}
+-        render={
+-          <SidebarHeaderIconButton
+-            label={
+-              filtered
+-                ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
+-                : projectLabel
+-            }
+-          />
+-        }
++        render={<SidebarHeaderIconButton label={projectLabel} tooltip={projectLabel + "  ⌘⇧I"} />}
+       >
+-        {scopedProjectGroups.length > 1 ? (
+-          <span className="flex shrink-0">
+-            {scopedProjectGroups.slice(0, 2).map((project, index) => (
+-              <span
+-                key={project.projectKey}
+-                className={
+-                  index === 0 ? "flex" : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
+-                }
+-              >
+-                <ProjectFavicon
+-                  project={project}
+-                  fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
+-                  className="size-3.5"
+-                />
+-              </span>
+-            ))}
+-          </span>
+-        ) : scopedProjectGroups[0] ? (
+-          <span className="flex shrink-0">
+-            <ProjectFavicon
+-              project={scopedProjectGroups[0]}
+-              fallbackProjects={groupIconFallbacks(
+-                scopedProjectGroups[0].memberProjects,
+-                scopedProjectGroups[0],
+-              )}
+-              className="size-4"
+-            />
+-          </span>
+-        ) : (
+-          <ListFilterIcon className="size-4" />
+-        )}
+-        {filtered ? (
+-          <span
+-            aria-hidden
+-            className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+-          />
+-        ) : null}
++        <ProjectScopeIcon scopedProjectGroups={scopedProjectGroups} />
+       </ComboboxTrigger>
+       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
+       <ComboboxPopup
+-        maxHeight={showEnvironmentFilter ? "available" : "default"}
+         aria-label={gt`Projects`}
+         align="start"
+         collisionAvoidance={{ side: "flip", align: "shift" }}
+@@ -481,18 +446,81 @@ export function SidebarProjectScopeMenu({
+             );
+           }}
+         />
+-        {showEnvironmentFilter ? (
+-          <SidebarEnvironmentFilter
+-            label={environmentLabel}
+-            selectedCount={selected.length}
+-            environments={environments}
+-            excludedEnvironmentIds={excludedEnvironmentIds}
+-            machineByEnvironmentId={environmentMachineById}
+-            primaryEnvironmentId={primaryEnvironmentId}
+-            onChange={onChangeEnvironmentFilter}
+-          />
+-        ) : null}
+       </ComboboxPopup>
+     </Combobox>
+   );
++
++  return (
++    <>
++      {showEnvironmentFilter ? (
++        <Popover>
++          <PopoverTrigger
++            ref={environmentTriggerRef}
++            render={
++              <SidebarHeaderIconButton
++                label={gt`Filter environments`}
++                tooltip={environmentLabel + "  ⌘⇧U"}
++              />
++            }
++          >
++            <MonitorIcon className="size-4" />
++            {filtered ? (
++              <span
++                aria-hidden
++                className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
++              />
++            ) : null}
++          </PopoverTrigger>
++          <PopoverPopup width="sm" padding="none" align="end" aria-label={gt`Filter environments`}>
++            <SidebarEnvironmentFilter
++              selectedCount={selected.length}
++              environments={environments}
++              excludedEnvironmentIds={excludedEnvironmentIds}
++              machineByEnvironmentId={environmentMachineById}
++              primaryEnvironmentId={primaryEnvironmentId}
++              onChange={onChangeEnvironmentFilter}
++            />
++          </PopoverPopup>
++        </Popover>
++      ) : null}
++      {projectMenu}
++      <span aria-hidden className="mx-1 h-4 w-px shrink-0 self-center bg-sidebar-foreground/20" />
++    </>
++  );
++}
++
++export function ProjectScopeIcon({
++  scopedProjectGroups,
++}: Pick<SidebarProjectScopeMenuProps, "scopedProjectGroups">) {
++  return scopedProjectGroups.length > 1 ? (
++    <span className="flex shrink-0">
++      {scopedProjectGroups.slice(0, 2).map((project, index) => (
++        <span
++          key={project.projectKey}
++          className={
++            index === 0 ? "flex" : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
++          }
++        >
++          <ProjectFavicon
++            project={project}
++            fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
++            className="size-3.5"
++          />
++        </span>
++      ))}
++    </span>
++  ) : scopedProjectGroups[0] ? (
++    <span className="flex shrink-0">
++      <ProjectFavicon
++        project={scopedProjectGroups[0]}
++        fallbackProjects={groupIconFallbacks(
++          scopedProjectGroups[0].memberProjects,
++          scopedProjectGroups[0],
++        )}
++        className="size-4"
++      />
++    </span>
++  ) : (
++    <FoldersIcon className="size-4" />
++  );
+ }
+diff --git a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
+index 989f9422..915f1852 100644
+--- a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
++++ b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
+@@ -1,3 +1,4 @@
++import { DiegoUsageList } from "../chat/DiegoUsage";
+ import { RegistryContext } from "@effect/atom-react";
+ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+@@ -88,3 +89,151 @@ it.each([
+     second: await popoverBadge(/100% left/, "100%"),
+   }).toEqual({ default: defaultBadge, second: secondBadge });
+ });
++
++it("remembers individual accounts in Usage limits (extended) and respects the percentage preference", async () => {
++  const providers = ["DG", "AIT"].map((displayName, index) => ({
++    ...claude("claudeAgent_" + index, 18 + index, "2030-01-01T00:00:00.000Z"),
++    displayName,
++  }));
++  const presentations = new Map([
++    [
++      EnvironmentId.make("local"),
++      { entry: { target: { label: "Mac" } }, serverConfig: { providers } },
++    ],
++  ]);
++  const list = (used: boolean) => (
++    <RegistryContext.Provider value={appAtomRegistry}>
++      <DiegoUsageList presentations={presentations} showUsed={used} />
++    </RegistryContext.Provider>
++  );
++  {
++    await using screen = await render(list(false));
++    await expect.element(screen.getByText("82%")).toBeVisible();
++    await expect.element(screen.getByText("81%")).toBeVisible();
++    await screen.getByRole("button", { name: "Scegli provider" }).click();
++    await screen.getByRole("checkbox", { name: /AIT/ }).click();
++    await screen.getByRole("button", { name: "Fine" }).click();
++    await expect.element(screen.getByText("81%")).not.toBeInTheDocument();
++  }
++  await using screen = await render(list(true));
++  await expect.element(screen.getByText("18%")).toBeVisible();
++  await expect.element(screen.getByText("19%")).not.toBeInTheDocument();
++  await screen.getByRole("button", { name: "Scegli provider" }).click();
++  await screen.getByRole("checkbox", { name: /AIT/ }).click();
++  await screen.getByRole("button", { name: "Fine" }).click();
++  await expect.element(screen.getByText("19%")).toBeVisible();
++});
++
++it("shows only the main Antigravity pair by default and remembers window overrides", async () => {
++  const base = claude("antigravity", 20, "2030-01-01T00:00:00.000Z");
++  const provider: ServerProvider = {
++    ...base,
++    driver: ProviderDriverKind.make("antigravity"),
++    displayName: "Antigravity",
++    accentColor: "#4078ac",
++    usageLimits: {
++      checkedAt: base.checkedAt,
++      windows: [
++        { id: "gemini-5h", kind: "session", label: "Session", usedPercent: 20 },
++        { id: "gemini-weekly", kind: "weekly", label: "Weekly", usedPercent: 35 },
++        { id: "3p-weekly", kind: "weekly", label: "Claude and GPT weekly", usedPercent: 48 },
++      ],
++    },
++  };
++  const presentations = new Map([
++    [
++      EnvironmentId.make("local"),
++      { entry: { target: { label: "Mac" } }, serverConfig: { providers: [provider] } },
++    ],
++  ]);
++  const list = (
++    <RegistryContext.Provider value={appAtomRegistry}>
++      <DiegoUsageList presentations={presentations} showUsed={false} />
++    </RegistryContext.Provider>
++  );
++  {
++    await using screen = await render(list);
++    await expect.element(screen.getByText("80%")).toBeVisible();
++    await expect.element(screen.getByText("65%")).toBeVisible();
++    await expect.element(screen.getByText("52%")).not.toBeInTheDocument();
++    const bar = screen.getByText("80%").element().parentElement?.querySelector("span[aria-hidden]");
++    expect(bar && getComputedStyle(bar).backgroundColor).toBe("rgb(177, 154, 229)");
++    await screen.getByRole("button", { name: "Scegli provider" }).click();
++    await screen.getByRole("checkbox", { name: "Session", exact: true }).click();
++    await screen.getByRole("checkbox", { name: "Claude and GPT weekly" }).click();
++    await screen.getByRole("button", { name: "Fine" }).click();
++  }
++  await using screen = await render(list);
++  await expect.element(screen.getByText("80%")).not.toBeInTheDocument();
++  await expect.element(screen.getByText("65%")).toBeVisible();
++  await expect.element(screen.getByText("52%")).toBeVisible();
++});
++
++it("stacks three slim meters beside a second account without clipping", async () => {
++  const base = claude("opencode", 0, "2030-01-01T00:00:00.000Z");
++  const provider: ServerProvider = {
++    ...base,
++    driver: ProviderDriverKind.make("opencode"),
++    displayName: "OpenCode",
++    usageLimits: {
++      checkedAt: base.checkedAt,
++      windows: [
++        {
++          id: "go_rolling",
++          kind: "session",
++          label: "Go session",
++          windowDurationMins: 300,
++          usedPercent: 0,
++        },
++        {
++          id: "go_weekly",
++          kind: "weekly",
++          label: "Go weekly",
++          windowDurationMins: 10080,
++          usedPercent: 0,
++        },
++        { id: "go_monthly", kind: "monthly", label: "Go monthly", usedPercent: 0 },
++      ],
++    },
++  };
++  const presentations = new Map([
++    [
++      EnvironmentId.make("local"),
++      {
++        entry: { target: { label: "Mac" } },
++        serverConfig: {
++          providers: [
++            provider,
++            {
++              ...claude("codex", 15, "2030-01-01T00:00:00.000Z"),
++              displayName: "Codex AIT",
++              driver: ProviderDriverKind.make("codex"),
++            },
++          ],
++        },
++      },
++    ],
++  ]);
++  await using screen = await render(
++    <RegistryContext.Provider value={appAtomRegistry}>
++      <div style={{ width: 270 }}>
++        <DiegoUsageList presentations={presentations} showUsed={false} />
++      </div>
++    </RegistryContext.Provider>,
++  );
++  const labels = ["5H", "7D", "1M"].map((text) =>
++    screen.getByText(text, { exact: true }).first().element(),
++  );
++  const openCode = screen.getByText("OpenCode", { exact: true }).element().getBoundingClientRect();
++  const codex = screen.getByText("Codex AIT", { exact: true }).element().getBoundingClientRect();
++  expect(openCode.top).toBeCloseTo(codex.top, 0);
++  expect(openCode.right).toBeLessThan(codex.left);
++  expect(new Set(labels.map((el) => el.getBoundingClientRect().top)).size).toBe(3);
++  const bar = screen.getByText("85%").element().parentElement?.querySelector("span[aria-hidden]");
++  expect(bar && getComputedStyle(bar).backgroundColor).toBe("rgb(128, 179, 232)");
++  expect(bar?.getBoundingClientRect().height).toBe(3);
++  for (const el of labels) {
++    expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
++    expect(el.parentElement?.textContent).toContain("100%");
++  }
++});
