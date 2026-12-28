@@ -73,11 +73,179 @@ index 32047c88..1b105c07 100644
    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
    expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
  });
+diff --git a/apps/web/src/components/Sidebar.logic.test.ts b/apps/web/src/components/Sidebar.logic.test.ts
+index b30ce1ea..d131d4ce 100644
+--- a/apps/web/src/components/Sidebar.logic.test.ts
++++ b/apps/web/src/components/Sidebar.logic.test.ts
+@@ -20,6 +20,7 @@ import {
+   pinOrderKeyBetween,
+   resolveSidebarSweepKeys,
+   resolveThreadStatusPill,
++  recentInbox,
+   resolveSidebarDropTarget,
+   sidebarMarkerId,
+   planSidebarGroupMove,
+@@ -632,12 +633,12 @@ describe("Working shelf (beta)", () => {
+         marker("settled-header"),
+         row("s1", "settled"),
+       ];
+-      // Groups sit at their first member, so the row order does not follow the keys.
++      // Block keys follow the displayed order. A later member can have an independent key.
+       const keysById = new Map([
+-        ["a", "b"],
++        ["a", "n"],
+         ["g1", "d"],
+         ["g2", "p"],
+-        ["b", "h"],
++        ["b", "r"],
+         ["h1", "m"],
+         ["c", "t"],
+       ]);
+@@ -681,7 +682,6 @@ describe("Working shelf (beta)", () => {
+             const id = groups.get(key);
+             return { key, group: id === undefined ? null : { id, name: id } };
+           }),
+-          true,
+         );
+         expect(listed.map(({ key }) => key)).toEqual(target.activeOrder);
+       });
+@@ -708,8 +708,15 @@ describe("Working shelf (beta)", () => {
+ 
+       it("moves a group as one block, past another group and never into it", () => {
+         expect(resolveSidebarDropTarget(grouped, "heading:G", "s1")).toBeNull();
+-        expect(resolveSidebarDropTarget(grouped, "heading:G", "b")).toBeNull();
+-        expect(resolveSidebarDropTarget(grouped, "g1", "heading:G")).toBeNull();
++        expect(resolveSidebarDropTarget(grouped, "heading:G", "b")?.bounds).toEqual({
++          before: "b",
++          after: "c",
++        });
++        expect(resolveSidebarDropTarget(grouped, "g1", "heading:G")).toMatchObject({
++          group: null,
++          heir: "g2",
++          bounds: { before: null, after: "g2" },
++        });
+         const open = grouped.map((item, index) =>
+           index === 5 ? heading("H") : index === 6 ? member("h1", "H") : item,
+         );
+@@ -723,7 +730,7 @@ describe("Working shelf (beta)", () => {
+           reorderableKeys: writable,
+         })!;
+         const [first, second] = assignments.map(({ orderKey }) => orderKey);
+-        expect("m" < first! && first! < second!).toBe(true);
++        expect("m" < first! && first! < second! && second! < "n").toBe(true);
+         expect(
+           planSidebarGroupMove({
+             members: ["g1", "g2"],
+@@ -829,8 +836,10 @@ describe("Working shelf (beta)", () => {
+           reorderableKeys: writable,
+         })!.map(({ orderKey }) => orderKey);
+         expect(first! < keysById.get("g1")!).toBe(true);
+-        // An ungrouped thread stays below every group.
+-        expect(resolveSidebarDropTarget(listed, "c", top)).toBeNull();
++        expect(resolveSidebarDropTarget(listed, "c", top)?.bounds).toEqual({
++          before: null,
++          after: "g1",
++        });
+       });
+     });
+ 
+@@ -1098,3 +1107,18 @@ describe("applySidebarThreadDrop", () => {
+     ).toEqual(["b1", "a2"]);
+   });
+ });
++
++it("places a group among loose chats by its most recent member without reordering children", () => {
++  const group = { id: "g" };
++  const a = { group, at: 1 },
++    b = { group, at: 3 },
++    newer = { group: null, at: 4 },
++    older = { group: null, at: 2 };
++  const rows = [a, b, newer, older];
++  const order = () => recentInbox(rows, (row) => String(9 - row.at));
++  expect(order()).toEqual([newer, a, b, older]);
++  b.at = 5;
++  expect(order()).toEqual([a, b, newer, older]);
++  older.at = 6;
++  expect(order()).toEqual([older, a, b, newer]);
++});
+diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
+index f50ab051..82ea191f 100644
+--- a/apps/web/src/components/Sidebar.logic.ts
++++ b/apps/web/src/components/Sidebar.logic.ts
+@@ -364,19 +364,6 @@ export function resolveSidebarDropTarget(
+           : null;
+   const loose = (item: SidebarListItem | undefined) =>
+     item?.kind === "thread" && item.group === undefined;
+-  const below = moved
+-    .slice(at + block.length)
+-    .find((item, index, rest) =>
+-      item.kind === "marker"
+-        ? !item.marker.endsWith("-placeholder")
+-        : item.kind === "thread" || inGroup(rest[index + 1], item.group),
+-    );
+-  // Active lists groups before ungrouped threads, so a row cannot land on the other side of that line.
+-  const crosses =
+-    group === null
+-      ? below?.kind === "group" || (below?.kind === "thread" && !loose(below))
+-      : loose(before);
+-  if (section === "active" && crosses) return null;
+   // The first member of a row's unit: the row itself, or the first member of its group.
+   const lead = (index: number, step: 1 | -1): string | null => {
+     const item = moved[index];
+@@ -388,8 +375,6 @@ export function resolveSidebarDropTarget(
+         ? lead(index + step, step)
+         : null;
+     }
+-    // In Active, a unit is bounded only by units of its own kind.
+-    if (section === "active" && loose(item) === (group !== null)) return lead(index + step, step);
+     if (loose(item)) return item.key;
+     let first = index;
+     while (inGroup(moved[first - 1], item.group!)) first -= 1;
+@@ -1508,3 +1493,26 @@ export function sortScopedProjectsForSidebar<
+       left.id.localeCompare(right.id),
+   );
+ }
++
++// The partition already keeps each group's members together in their chosen order.
++// Place the block at the earliest sort key any visible member would have on its own.
++export function recentInbox<
++  T extends { readonly group?: { readonly id: string } | null | undefined },
++>(threads: readonly T[], keyOf: (thread: T) => string, dragKeys?: Map<T, string>): readonly T[] {
++  if (!threads.some((thread) => thread.group)) return threads;
++  const blocks: { key: string; members: T[] }[] = [];
++  for (const thread of threads) {
++    const key = keyOf(thread);
++    const last = blocks.at(-1);
++    if (thread.group && last?.members[0]?.group?.id === thread.group.id) {
++      last.members.push(thread);
++      if (key < last.key) last.key = key;
++    } else blocks.push({ key, members: [thread] });
++  }
++  if (dragKeys) {
++    for (const { key, members } of blocks) dragKeys.set(members[0]!, key);
++  }
++  return blocks
++    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
++    .flatMap((block) => block.members);
++}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e10970..f90f7da7 100644
+index 51e10970..877771f2 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -81,7 +81,7 @@ import {
+@@ -52,7 +52,11 @@ import {
+   THREAD_LIST_SETTLED_INITIAL_COUNT,
+   THREAD_LIST_SETTLED_PAGE_COUNT,
+ } from "@t3tools/client-runtime/state/thread-list";
+-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
++import {
++  activeThreadSortKey,
++  activeSortKeys,
++  sortSettledThreads,
++} from "@t3tools/client-runtime/state/thread-sort";
+ import {
+   pinnedThreadsByGroup,
+   threadGroupDestinations,
+@@ -81,7 +85,7 @@ import {
  } from "@t3tools/client-runtime/environment";
  import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
  
@@ -86,7 +254,15 @@ index 51e10970..f90f7da7 100644
  import {
    memo,
    useEffect,
-@@ -277,7 +277,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+@@ -221,6 +225,7 @@ import {
+   planSidebarThreadDrop,
+   resolveAdjacentThreadId,
+   resolveSidebarSweepKeys,
++  recentInbox,
+   resolveSidebarDropTarget,
+   resolveSidebarDropVerb,
+   resolveSidebarReorderableThreadKeys,
+@@ -277,7 +282,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
  import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -95,7 +271,50 @@ index 51e10970..f90f7da7 100644
  import {
    composerDraftHasUserContent,
    DraftId,
-@@ -1139,6 +1139,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -483,11 +488,10 @@ function deriveSidebarReorderKeys(input: {
+   const activeKeysById = new Map<string, string | null>(
+     input.threads.map((thread) => [threadShellKey(thread), thread.activeOrderKey ?? null] as const),
+   );
+-  for (const [thread, key] of activeSortKeys(
+-    input.activeThreads,
+-    input.workingShelfEnabled ? inboxActiveOrder(input.inboxReturnAt) : undefined,
+-    input.visibleThreads,
+-  )) {
++  const order = input.workingShelfEnabled ? inboxActiveOrder(input.inboxReturnAt) : undefined;
++  const keys = activeSortKeys(input.activeThreads, order, input.visibleThreads);
++  recentInbox(input.activeThreads, order?.key ?? activeThreadSortKey, keys);
++  for (const [thread, key] of keys) {
+     activeKeysById.set(threadShellKey(thread), key);
+   }
+   const reorderableKeys = new Set<string>();
+@@ -816,6 +820,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+             };
+           },
+   });
++  const activeRows = sortActiveBySend
++    ? partition.activeThreads
++    : recentInbox(
++        partition.activeThreads,
++        workingShelfEnabled
++          ? inboxActiveOrder(inboxObservation.returnedAt).key
++          : activeThreadSortKey,
++      );
+   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
+     threads: partition.visibleThreads,
+     serverConfigs,
+@@ -833,9 +845,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+     draggableThreadKeys,
+     activeThreads:
+       optimisticDrop?.section !== "active" || optimisticDrop.order === null
+-        ? partition.activeThreads
++        ? activeRows
+         : orderItemsByPreferredIds({
+-            items: partition.activeThreads,
++            items: activeRows,
+             preferredIds: optimisticDrop.order,
+             getId: threadShellKey,
+           }),
+@@ -1139,6 +1151,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
@@ -103,7 +322,7 @@ index 51e10970..f90f7da7 100644
    const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
-@@ -3662,6 +3663,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3662,6 +3675,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        handleThreadContextMenu(threadRef, position, source, true),
    );
  
@@ -135,7 +354,7 @@ index 51e10970..f90f7da7 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
    useEffect(() => {
      const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
-@@ -3669,6 +3695,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3669,6 +3707,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          return;
        }
        if (isInsideKeybindingCapture(event.target)) return;
@@ -143,7 +362,7 @@ index 51e10970..f90f7da7 100644
        const command = resolveShortcutCommand(event, keybindings, {
          platform: navigator.platform,
          matchCommand: (candidate) =>
-@@ -3718,6 +3745,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3718,6 +3757,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    }, [
      draftIdByRowKey,
@@ -151,7 +370,7 @@ index 51e10970..f90f7da7 100644
      keybindings,
      navigateToDraft,
      navigateToThread,
-@@ -3739,6 +3767,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3739,6 +3779,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
  
    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
    const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
@@ -164,7 +383,7 @@ index 51e10970..f90f7da7 100644
    const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
      hasEnvironmentFilter,
      scopeGroups.length,
-@@ -3816,6 +3850,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3816,6 +3862,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                projectScope={
                  <SidebarProjectScopeMenu
                    triggerRef={projectScopeTriggerRef}
@@ -172,7 +391,7 @@ index 51e10970..f90f7da7 100644
                    environments={environments}
                    excludedEnvironmentIds={excludedEnvironmentIds}
                    onChangeEnvironmentFilter={changeEnvironmentFilter}
-@@ -3847,32 +3882,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3847,32 +3894,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                searchHighlight={searchHighlight}
                onClearSearch={clearThreadSearch}
              />

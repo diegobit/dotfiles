@@ -36,6 +36,10 @@ git -C "$HOME/Library/Application Support/t3-custom/upstream" diff v0.1.18 -- ap
 Per ripristinare il tema, chiedi all'agente di applicare `theme.json` tramite
 `t3_theme_set` con ID `sidebar-divider`. Il comando di build lascia invariato il tema.
 
+## Inbox
+
+I gruppi seguono la posizione della chat attiva più recente. I gruppi fissati restano in alto.
+
 ## Scorciatoie Mac
 
 ⌘⇧U apre gli environment, ⌘⇧I i progetti e ⌘⇧Y azzera entrambi i filtri.

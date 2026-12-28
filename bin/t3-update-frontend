@@ -35,6 +35,7 @@ effect-tsgo vp check "${files[@]}"
 cd apps/web
 node_modules/.bin/playwright install chromium --only-shell
 ../../node_modules/.bin/vp test run \
+  src/components/Sidebar.logic.test.ts \
   src/components/Sidebar.browser.test.tsx \
   src/components/chat/ThreadDetailsPanel.browser.test.tsx \
   src/components/chat/ThreadDetailsCard.browser.test.tsx \
