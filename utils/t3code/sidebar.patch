@@ -1021,7 +1021,7 @@ index 9905562a..f7e55eee 100644
              visible.context && props.usage.contextWindow ? (
                <ThreadDetailsContext usage={props.usage.contextWindow} />
 diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
-index d075aa79..0066a116 100644
+index d075aa79..33eb13a5 100644
 --- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 +++ b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 @@ -33,7 +33,6 @@ import {
@@ -1047,7 +1047,7 @@ index d075aa79..0066a116 100644
            props.isActive
 -            ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
 -            : draftSurfaceClassName,
-+            ? "bg-sidebar-row-active ring-1 ring-inset ring-sidebar-foreground/[0.07] forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
++            ? "bg-sidebar-row-active ring-1 ring-inset ring-sidebar-foreground/[0.035] forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
 +            : "bg-transparent hover:bg-sidebar-row-hover",
            isFileDragOver && "ring-1 ring-inset ring-primary/70",
          )}
@@ -1823,7 +1823,7 @@ index 9fe3b4e1..ce73cc78 100644
            )}
          >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100eff..9ee49246 100644
+index c0100eff..10b23594 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -590,9 +590,6 @@ type SortableThreadRowBag = Pick<
@@ -1859,7 +1859,7 @@ index c0100eff..9ee49246 100644
        "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
      props.isActive
 -      ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-+      ? "bg-sidebar-row-active text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.07] light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
++      ? "bg-sidebar-row-active text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.035] light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
        : isSelected || props.sweepAction !== null
 -        ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
 -        : hasUnsentDraft
@@ -1870,7 +1870,7 @@ index c0100eff..9ee49246 100644
 -          : shouldRecede
 -            ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
 -            : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
-+        ? "bg-sidebar-row-selected text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.07] light:ring-sidebar-border/70"
++        ? "bg-sidebar-row-selected text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.035] light:ring-sidebar-border/70"
 +        : shouldRecede
 +          ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
 +          : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
@@ -2064,7 +2064,7 @@ index c0100eff..9ee49246 100644
                "group/sidebar-row flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm outline-none",
                props.isHighlighted || props.isRouteActive
 -                ? "bg-sidebar-row-active text-sidebar-foreground"
-+                ? "bg-sidebar-row-active text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.07]"
++                ? "bg-sidebar-row-active text-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground/[0.035]"
                  : "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
                // Show the focus ring only for keyboard navigation; keep the forced-colors outline for active selection.
                props.isKeyboardHighlighted && "ring-2 ring-inset ring-ring",
