@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..1c3763e8 100644
+index 32047c88..ae45a909 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -73,7 +73,7 @@ index 32047c88..1c3763e8 100644
    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
    expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
  });
-@@ -1630,69 +1665,112 @@ describe("sidebar thread card layout", () => {
+@@ -1630,69 +1665,117 @@ describe("sidebar thread card layout", () => {
  
  describe("sidebar thread group collapse", () => {
    // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
@@ -236,16 +236,21 @@ index 32047c88..1c3763e8 100644
 +      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
 +      expect(heading("active").getAttribute("aria-expanded")).toBe("true");
 +      await userEvent.click(heading("active"));
++      if (selected) {
++        expect(heading("active").childElementCount).toBe(1);
++        expect(heading("active").style.height).toBe("");
++        expect(heading("active").firstElementChild?.hasAttribute("data-group-heading")).toBe(true);
++      }
 +      expect(heading("active").textContent?.includes("Working")).toBe(!selected);
 +      expect(heading("active").querySelector("[data-group-preview]")?.textContent).toBe(
-+        selected ? "active-1" : "active-2",
++        selected ? undefined : "active-2",
 +      );
 +    },
 +  );
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1709,6 +1787,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1792,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -253,7 +258,7 @@ index 32047c88..1c3763e8 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1805,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1810,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1553,7 +1558,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..1ca54c57 100644
+index 9fe3b4e1..e4ee6d27 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1590,15 +1595,7 @@ index 9fe3b4e1..1ca54c57 100644
  type Thread = EnvironmentThreadShell;
  interface Outline {
    readonly id: string;
-@@ -85,6 +87,7 @@ interface Outline {
-   readonly partial: boolean;
-   readonly section: SidebarSection;
-   readonly active: boolean;
-+  readonly activeMember: Thread | undefined;
-   readonly collapsed: boolean;
-   readonly sharedWakeAt: string | null;
- }
-@@ -92,6 +95,7 @@ interface Outline {
+@@ -92,6 +94,7 @@ interface Outline {
  // Lower is more urgent. A status left out, like offline, leaves the heading its count.
  const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
    input: 0,
@@ -1606,7 +1603,7 @@ index 9fe3b4e1..1ca54c57 100644
    approval: 1,
    request: 2,
    limited: 2,
-@@ -107,8 +111,13 @@ function resolveHeadingStatus(
+@@ -107,8 +110,13 @@ function resolveHeadingStatus(
    members: readonly Thread[],
    localLastVisitedAtById: Readonly<Record<string, string>>,
  ) {
@@ -1622,7 +1619,7 @@ index 9fe3b4e1..1ca54c57 100644
    for (const thread of members) {
      const lastVisitedAt = resolveThreadLastVisitedAt(
        thread.lastVisitedAt,
-@@ -120,7 +129,7 @@ function resolveHeadingStatus(
+@@ -120,7 +128,7 @@ function resolveHeadingStatus(
      const rank =
        status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
      if (rank !== undefined && (best === null || rank < best.rank)) {
@@ -1631,15 +1628,7 @@ index 9fe3b4e1..1ca54c57 100644
      }
    }
    return best;
-@@ -172,6 +181,7 @@ function sidebarOutlines(
-         partial:
-           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
-         active: activeKey !== null && keys.includes(activeKey),
-+        activeMember: activeKey === null ? undefined : members[keys.indexOf(activeKey)],
-         collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
-         sharedWakeAt:
-           section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
-@@ -243,7 +253,86 @@ export function useSidebarOutlines(input: {
+@@ -243,7 +251,86 @@ export function useSidebarOutlines(input: {
    };
  }
  
@@ -1726,33 +1715,32 @@ index 9fe3b4e1..1ca54c57 100644
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -315,12 +404,45 @@ export function SidebarThreadGroup(props: {
+@@ -312,8 +399,10 @@ export function SidebarThreadGroup(props: {
+     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
+   };
+   const sharedWake = props.outline.sharedWakeAt;
++  // A visible chat replaces both preview lines, leaving only the compact heading.
++  const showPreview = collapsed && !active;
    const localLastVisitedAtById = useUiStateStore((state) =>
-     collapsed ? state.threadLastVisitedAtById : null,
+-    collapsed ? state.threadLastVisitedAtById : null,
++    showPreview ? state.threadLastVisitedAtById : null,
    );
-+  // The selected chat remains visible beneath a collapsed group.
-+  const hiddenMembers =
-+    active && collapsed
-+      ? members.filter((member) => member !== props.outline.activeMember)
-+      : members;
    const headingStatus = localLastVisitedAtById
--    ? resolveHeadingStatus(members, localLastVisitedAtById)
-+    ? resolveHeadingStatus(hiddenMembers, localLastVisitedAtById)
-     : null;
+     ? resolveHeadingStatus(members, localLastVisitedAtById)
+@@ -321,6 +410,33 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
-+  const summaryThread =
-+    collapsed && hiddenMembers.length > 0
-+      ? (headingStatus?.thread ??
-+        hiddenMembers.reduce((latest, member) =>
-+          (resolveThreadActivityTimestamp(member) ?? "") >
-+          (resolveThreadActivityTimestamp(latest) ?? "")
-+            ? member
-+            : latest,
-+        ))
-+      : null;
-+  const showSummary = collapsed && props.cardHeightRem >= 78 / 16;
++  const summaryThread = showPreview
++    ? (headingStatus?.thread ??
++      members.reduce((latest, member) =>
++        (resolveThreadActivityTimestamp(member) ?? "") >
++        (resolveThreadActivityTimestamp(latest) ?? "")
++          ? member
++          : latest,
++      ))
++    : null;
++  const showSummary = showPreview && props.cardHeightRem >= 78 / 16;
 +  // Lead with the preview's project, even when a priority status changes the preview.
 +  const projects = new Map<string, string>();
 +  if (showSummary) {
@@ -1773,25 +1761,21 @@ index 9fe3b4e1..1ca54c57 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +472,22 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +466,16 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
 -        "group/thread-group relative flex h-9 shrink-0 list-none items-center pt-1",
 -        props.tint &&
-+        "group/thread-group relative flex shrink-0 list-none items-center",
-+        "py-0.5",
-+        // Start below the heading and continue to the next row only for a visible active chat.
-+        collapsed &&
-           cn(
+-          cn(
 -            "isolate before:absolute before:inset-x-0 before:top-1 before:bottom-0 before:-z-10 before:rounded-t-md",
 -            collapsed && "before:rounded-b-md",
 -            projectIconTintClassName(props.tint),
-+            "after:pointer-events-none after:absolute after:start-3 after:top-10 after:border-s",
-+            active
-+              ? "after:bottom-0 after:border-sidebar-foreground/40"
-+              : "after:bottom-2.5 after:border-sidebar-foreground/20",
-           ),
+-          ),
++        "group/thread-group relative flex shrink-0 list-none items-center",
++        "py-0.5",
++        showPreview &&
++          "after:pointer-events-none after:absolute after:start-3 after:top-10 after:bottom-2.5 after:border-s after:border-sidebar-foreground/20",
 +        !collapsed &&
 +          "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md before:border-x before:border-t before:border-sidebar-foreground/[0.07]",
 +        !collapsed &&
@@ -1801,11 +1785,11 @@ index 9fe3b4e1..1ca54c57 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +519,102 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +507,102 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
-+        style={collapsed ? { height: props.cardHeightRem + "rem" } : undefined}
++        style={showPreview ? { height: props.cardHeightRem + "rem" } : undefined}
          aria-expanded={!collapsed}
          onClick={props.onToggle}
          className={cn(
@@ -1960,7 +1944,7 @@ index 9fe3b4e1..1ca54c57 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +629,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +617,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
