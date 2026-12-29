@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..eecc9e20 100644
+index 32047c88..3d7013ee 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -101,7 +101,7 @@ index 32047c88..eecc9e20 100644
        thread("snoozed-2", true),
      ]);
      vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
-@@ -1689,9 +1736,24 @@ describe("sidebar thread group collapse", () => {
+@@ -1689,9 +1736,29 @@ describe("sidebar thread group collapse", () => {
          `button[data-sidebar-row="group:${section}:shared-group"]`,
        )!;
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
@@ -112,7 +112,12 @@ index 32047c88..eecc9e20 100644
 +    const header = heading("snoozed").querySelector("[data-group-heading]")!;
 +    expect(header).toBe(heading("snoozed").firstElementChild);
 +    expect(header.querySelector(".lucide-folder")).not.toBeNull();
-+    expect(heading("snoozed").querySelector("[data-group-projects]")?.textContent).toBe("t3code+1");
++    const projects = heading("snoozed").querySelector<HTMLElement>("[data-group-projects]")!;
++    const box = projects.parentElement!;
++    box.style.cssText = "display:block;flex:none;width:240px";
++    await expect.poll(() => projects.textContent).toBe("t3code, hack");
++    box.style.width = "40px";
++    await expect.poll(() => projects.textContent).toBe("t3code\u00a0+1");
 +    expect(heading("snoozed").textContent).not.toContain("Latest activity");
      await userEvent.click(heading("snoozed"));
 +    expect(heading("snoozed").firstElementChild).toBe(header);
@@ -126,7 +131,7 @@ index 32047c88..eecc9e20 100644
    });
  });
  
-@@ -1709,6 +1771,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1776,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -134,7 +139,7 @@ index 32047c88..eecc9e20 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1789,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1794,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1434,9 +1439,18 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..06524179 100644
+index 9fe3b4e1..a013bbf1 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
+ import { useSortable } from "@dnd-kit/sortable";
+ import { CSS } from "@dnd-kit/utilities";
+ import * as Schema from "effect/Schema";
+-import { useLayoutEffect, useState } from "react";
++import { useLayoutEffect, useRef, useState } from "react";
+ import { useLocalStorage } from "../../hooks/useLocalStorage";
+ import { useDeadlinePassed } from "../../hooks/useDeadline";
+ import { observeResize } from "~/lib/observeResize";
 @@ -37,6 +37,8 @@ import {
    ChevronDownIcon,
    CircleCheckIcon,
@@ -1496,16 +1510,94 @@ index 9fe3b4e1..06524179 100644
      }
    }
    return best;
-@@ -244,6 +255,8 @@ export function useSidebarOutlines(input: {
+@@ -243,7 +254,86 @@ export function useSidebarOutlines(input: {
+   };
  }
  
++function GroupProjects({
++  names,
++  keys,
++  disabled,
++}: {
++  names: string[];
++  keys: string[];
++  disabled: boolean;
++}) {
++  const box = useRef<HTMLSpanElement>(null);
++  const measure = useRef<HTMLSpanElement>(null);
++  const [visible, setVisible] = useState(1);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fit names to measured text and sidebar widths before paint.
++  useLayoutEffect(() => {
++    const row = box.current!;
++    const widths = measure.current!;
++    const fit = () => {
++      const room = row.getBoundingClientRect().width;
++      const parts = Array.from(
++        widths.querySelectorAll(":scope > span > span"),
++        (el) => el.getBoundingClientRect().width,
++      );
++      let used = 0;
++      let count = 1;
++      for (let i = 0; i < names.length; i++) {
++        used += parts[i * 2]!;
++        if (used + parts[i * 2 + 1]! <= room) count = i + 1;
++      }
++      setVisible(count);
++    };
++    fit();
++    return observeResize([row, widths], fit);
++  }, [names]);
++  return (
++    <span ref={box} className="relative min-w-0 flex-1 overflow-hidden">
++      {/* Measure the actual sidebar font, including separators and the remaining count. */}
++      <span
++        aria-hidden="true"
++        style={{
++          position: "absolute",
++          visibility: "hidden",
++          whiteSpace: "nowrap",
++          width: "max-content",
++        }}
++        ref={measure}
++      >
++        {names.map((name, i) => (
++          <span key={keys[i]} style={{ display: "contents" }}>
++            <span>
++              {i ? ", " : ""}
++              {name}
++            </span>
++            <span className="tabular-nums">
++              {i < names.length - 1 ? "\u00a0+" + (names.length - i - 1) : ""}
++            </span>
++          </span>
++        ))}
++      </span>
++      <SharedTooltipTrigger
++        render={<span data-group-projects="" className="flex min-w-0 items-center" />}
++        label={<span className="whitespace-pre-line">{names.join("\n")}</span>}
++        align="start"
++        disabled={disabled}
++      >
++        <span className="truncate" dir="auto">
++          {names.slice(0, visible).join(", ")}
++        </span>
++        {visible < names.length && (
++          <span className="shrink-0 tabular-nums text-secondary-label">
++            {"\u00a0+" + (names.length - visible)}
++          </span>
++        )}
++      </SharedTooltipTrigger>
++    </span>
++  );
++}
++
  export function SidebarThreadGroup(props: {
 +  summaryContext: (thread: Thread) => string | null;
 +  cardHeightRem: number;
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -321,6 +334,28 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +411,33 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1522,7 +1614,12 @@ index 9fe3b4e1..06524179 100644
 +  // Lead with the preview's project, even when a priority status changes the preview.
 +  const projects = new Map<string, string>();
 +  if (showSummary && summaryThread) {
-+    for (const member of [summaryThread, ...members]) {
++    const recent = [...members].sort((a, b) =>
++      (resolveThreadActivityTimestamp(b) ?? "").localeCompare(
++        resolveThreadActivityTimestamp(a) ?? "",
++      ),
++    );
++    for (const member of [summaryThread, ...recent]) {
 +      const projectKey = `${member.environmentId}:${member.projectId}`;
 +      if (!projects.has(projectKey)) {
 +        const name = props.summaryContext(member);
@@ -1534,7 +1631,7 @@ index 9fe3b4e1..06524179 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +385,11 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +467,11 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1553,7 +1650,7 @@ index 9fe3b4e1..06524179 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +421,121 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +503,107 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
@@ -1678,44 +1775,30 @@ index 9fe3b4e1..06524179 100644
          </span>
 +        {showSummary && summaryThread && (
 +          <span className="relative flex h-5 shrink-0 ps-11 min-w-0 items-center text-xs font-normal text-secondary-label/80">
-+            {status ? (
-+              <>
-+                <span className="absolute start-5 flex size-4 items-center justify-center">
-+                  <TopStatusIcon
-+                    icon={status.icon}
-+                    className={
-+                      status.icon === "waiting" ? "text-info-foreground" : status.className
-+                    }
-+                  />
-+                </span>
-+                <span className="truncate">{status.label}</span>
-+              </>
-+            ) : null}
 +            {projectNames.length > 1 ? (
-+              <SharedTooltipTrigger
-+                render={
-+                  <span className="flex min-w-0 items-center gap-1.5 pe-2" data-group-projects="" />
-+                }
-+                label={<span className="whitespace-pre-line">{projectNames.join("\n")}</span>}
-+                align="start"
++              <GroupProjects
++                keys={Array.from(projects.keys())}
++                names={projectNames}
 +                disabled={isDragging || menuOpen}
-+              >
-+                {status && <span className="ps-1.5">·</span>}
-+                <span className="truncate" dir="auto">
-+                  {projectNames[0]}
-+                </span>
-+                <span className="shrink-0 tabular-nums text-secondary-label">
-+                  +{projectNames.length - 1}
-+                </span>
-+              </SharedTooltipTrigger>
-+            ) : !status ? (
-+              <span className="truncate pe-2" dir="auto">
++              />
++            ) : (
++              <span className="truncate" dir="auto">
 +                {projectNames[0]}
 +              </span>
-+            ) : null}
-+            <span className="ms-auto shrink-0 tabular-nums">
-+              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(summaryThread)} />
-+            </span>
++            )}
++            {status ? (
++              <span className="ms-auto flex min-w-0 items-center gap-1 ps-2">
++                <TopStatusIcon
++                  icon={status.icon}
++                  className={status.icon === "waiting" ? "text-info-foreground" : status.className}
++                />
++                <span className="truncate">{status.label}</span>
++              </span>
++            ) : (
++              <span className="ms-auto shrink-0 ps-2 tabular-nums">
++                <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(summaryThread)} />
++              </span>
++            )}
 +          </span>
 +        )}
 +        {summaryThread && (
@@ -1730,7 +1813,7 @@ index 9fe3b4e1..06524179 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +550,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +618,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
