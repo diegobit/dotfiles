@@ -117,7 +117,7 @@
       "sidebarForeground": "oklch(0.967434 0.001326 286.375)",
       "sidebarMutedForeground": "oklch(0.880303 0.03077 342.696)",
       "sidebarControlSurface": "oklch(0.23366 0.026081 338.196)",
-      "sidebarRowHover": "oklch(0.23366 0.026081 338.196)",
+      "sidebarRowHover": "oklch(1 0 0 / 0.045)",
       "sidebarRowActive": "oklch(0.274 0.026081 338.196)",
       "sidebarRowSelected": "oklch(0.274 0.026081 338.196)",
       "sidebarBorder": "oklch(0.269132 0.030766 351.067)",
