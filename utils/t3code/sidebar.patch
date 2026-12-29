@@ -1439,7 +1439,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..ce73cc78 100644
+index 9fe3b4e1..5029b806 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1631,7 +1631,7 @@ index 9fe3b4e1..ce73cc78 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +467,11 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +467,14 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1646,11 +1646,14 @@ index 9fe3b4e1..ce73cc78 100644
 +        "py-0.5",
 +        "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md before:border-x before:border-t before:border-sidebar-foreground/[0.07]",
 +        collapsed && "before:bottom-0.5 before:rounded-b-md before:border-b",
-+        props.tint ? projectIconTintClassName(props.tint) : "before:bg-sidebar-foreground/[0.035]",
++        !collapsed &&
++          (props.tint
++            ? projectIconTintClassName(props.tint)
++            : "before:bg-sidebar-foreground/[0.035]"),
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +503,107 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +506,107 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
@@ -1813,7 +1816,7 @@ index 9fe3b4e1..ce73cc78 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +618,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +621,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
