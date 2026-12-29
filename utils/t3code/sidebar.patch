@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..3d7013ee 100644
+index 32047c88..f5d40392 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -101,7 +101,7 @@ index 32047c88..3d7013ee 100644
        thread("snoozed-2", true),
      ]);
      vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
-@@ -1689,9 +1736,29 @@ describe("sidebar thread group collapse", () => {
+@@ -1689,9 +1736,30 @@ describe("sidebar thread group collapse", () => {
          `button[data-sidebar-row="group:${section}:shared-group"]`,
        )!;
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
@@ -111,7 +111,8 @@ index 32047c88..3d7013ee 100644
 +    expect(heading("snoozed").style.height).toBe("4.875rem");
 +    const header = heading("snoozed").querySelector("[data-group-heading]")!;
 +    expect(header).toBe(heading("snoozed").firstElementChild);
-+    expect(header.querySelector(".lucide-folder")).not.toBeNull();
++    expect(header.querySelector(".lucide-chevron-down")).not.toBeNull();
++    expect(header.querySelector(".lucide-folder")).toBeNull();
 +    const projects = heading("snoozed").querySelector<HTMLElement>("[data-group-projects]")!;
 +    const box = projects.parentElement!;
 +    box.style.cssText = "display:block;flex:none;width:240px";
@@ -121,7 +122,7 @@ index 32047c88..3d7013ee 100644
 +    expect(heading("snoozed").textContent).not.toContain("Latest activity");
      await userEvent.click(heading("snoozed"));
 +    expect(heading("snoozed").firstElementChild).toBe(header);
-+    expect(header.querySelector(".lucide-folder-open")).not.toBeNull();
++    expect(header.querySelector(".lucide-folder-open")).toBeNull();
 +    expect(heading("snoozed").querySelector("[data-group-preview]")).toBeNull();
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
      expect(heading("active").getAttribute("aria-expanded")).toBe("true");
@@ -131,7 +132,7 @@ index 32047c88..3d7013ee 100644
    });
  });
  
-@@ -1709,6 +1776,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1777,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -139,7 +140,7 @@ index 32047c88..3d7013ee 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1794,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1795,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1439,7 +1440,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..fd01b971 100644
+index 9fe3b4e1..2acc3485 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1451,16 +1452,15 @@ index 9fe3b4e1..fd01b971 100644
  import { useLocalStorage } from "../../hooks/useLocalStorage";
  import { useDeadlinePassed } from "../../hooks/useDeadline";
  import { observeResize } from "~/lib/observeResize";
-@@ -37,6 +37,8 @@ import {
-   ChevronDownIcon,
-   CircleCheckIcon,
-   EllipsisIcon,
-+  FolderIcon,
-+  FolderOpenIcon,
-   PencilIcon,
-   PinIcon,
-   PinOffIcon,
-@@ -59,6 +61,7 @@ import {
+@@ -46,7 +46,6 @@ import {
+ } from "lucide-react";
+ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+-import { ThreadGroupIcon } from "../ProjectFavicon";
+ import { projectIconTintClassName } from "../../projectIconColors";
+ import {
+   animateSidebarLayoutChanges,
+@@ -59,6 +58,7 @@ import {
    SIDEBAR_SORTABLE_DRAG_ENABLED,
    SnoozeWakeLabel,
    TopStatusIcon,
@@ -1468,7 +1468,7 @@ index 9fe3b4e1..fd01b971 100644
    resolveThreadStatusPresentation,
  } from "./SidebarThreadRow";
  import { Button } from "../ui/button";
-@@ -76,6 +79,8 @@ import {
+@@ -76,6 +76,8 @@ import {
    MenuItemDetail,
  } from "../ui/menu";
  
@@ -1477,7 +1477,7 @@ index 9fe3b4e1..fd01b971 100644
  type Thread = EnvironmentThreadShell;
  interface Outline {
    readonly id: string;
-@@ -92,6 +97,7 @@ interface Outline {
+@@ -92,6 +94,7 @@ interface Outline {
  // Lower is more urgent. A status left out, like offline, leaves the heading its count.
  const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
    input: 0,
@@ -1485,7 +1485,7 @@ index 9fe3b4e1..fd01b971 100644
    approval: 1,
    request: 2,
    limited: 2,
-@@ -107,8 +113,13 @@ function resolveHeadingStatus(
+@@ -107,8 +110,13 @@ function resolveHeadingStatus(
    members: readonly Thread[],
    localLastVisitedAtById: Readonly<Record<string, string>>,
  ) {
@@ -1501,7 +1501,7 @@ index 9fe3b4e1..fd01b971 100644
    for (const thread of members) {
      const lastVisitedAt = resolveThreadLastVisitedAt(
        thread.lastVisitedAt,
-@@ -120,7 +131,7 @@ function resolveHeadingStatus(
+@@ -120,7 +128,7 @@ function resolveHeadingStatus(
      const rank =
        status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
      if (rank !== undefined && (best === null || rank < best.rank)) {
@@ -1510,7 +1510,7 @@ index 9fe3b4e1..fd01b971 100644
      }
    }
    return best;
-@@ -243,7 +254,86 @@ export function useSidebarOutlines(input: {
+@@ -243,7 +251,86 @@ export function useSidebarOutlines(input: {
    };
  }
  
@@ -1597,7 +1597,7 @@ index 9fe3b4e1..fd01b971 100644
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -321,6 +411,33 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +408,33 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1631,7 +1631,7 @@ index 9fe3b4e1..fd01b971 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +467,22 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +464,22 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1659,7 +1659,7 @@ index 9fe3b4e1..fd01b971 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +514,107 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +511,100 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
@@ -1722,24 +1722,10 @@ index 9fe3b4e1..fd01b971 100644
 -              <TopStatusIcon
 -                icon={status.icon}
 -                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
--              />
--              <span className="sr-only">{status.label}</span>
--            </>
 +        <span data-group-heading="" className="flex h-9 shrink-0 min-w-0 items-center gap-2">
 +          <ChevronDownIcon
 +            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
 +          />
-+          {group.icon ? (
-+            <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" />
-+          ) : collapsed ? (
-+            <FolderIcon aria-hidden className="size-4 shrink-0 fill-current/10" />
-           ) : (
--            <>
--              {members.length}
--              {props.outline.partial ? "+" : null}
--            </>
-+            <FolderOpenIcon aria-hidden className="size-4 shrink-0" />
-           )}
 +          <SharedTooltipTrigger
 +            render={
 +              <span
@@ -1751,7 +1737,15 @@ index 9fe3b4e1..fd01b971 100644
 +                }}
 +                className="min-w-0 flex-1 truncate"
 +                dir={textDirection(group.name)}
-+              />
+               />
+-              <span className="sr-only">{status.label}</span>
+-            </>
+-          ) : (
+-            <>
+-              {members.length}
+-              {props.outline.partial ? "+" : null}
+-            </>
+-          )}
 +            }
 +            label={group.name}
 +            align="start"
@@ -1783,7 +1777,7 @@ index 9fe3b4e1..fd01b971 100644
 +          </span>
          </span>
 +        {showSummary && summaryThread && (
-+          <span className="relative flex h-5 shrink-0 ps-11 min-w-0 items-center text-xs font-normal text-secondary-label/80">
++          <span className="relative flex h-5 shrink-0 ps-5 min-w-0 items-center text-xs font-normal text-secondary-label/80">
 +            {projectNames.length > 1 ? (
 +              <GroupProjects
 +                keys={Array.from(projects.keys())}
@@ -1814,7 +1808,7 @@ index 9fe3b4e1..fd01b971 100644
 +          <span
 +            data-group-preview=""
 +            dir="auto"
-+            className="mt-0.5 block h-4 ps-11 shrink-0 truncate text-xs font-normal text-sidebar-foreground/65"
++            className="mt-0.5 block h-4 ps-5 shrink-0 truncate text-xs font-normal text-sidebar-foreground/65"
 +          >
 +            {summaryThread.title}
 +          </span>
@@ -1822,7 +1816,7 @@ index 9fe3b4e1..fd01b971 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +629,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +619,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
