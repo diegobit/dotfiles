@@ -480,7 +480,7 @@ index 51e10970..877771f2 100644
            </SidebarGroup>
 diff --git a/apps/web/src/components/chat/DiegoUsage.tsx b/apps/web/src/components/chat/DiegoUsage.tsx
 new file mode 100644
-index 00000000..bb0f0574
+index 00000000..7a3a5504
 --- /dev/null
 +++ b/apps/web/src/components/chat/DiegoUsage.tsx
 @@ -0,0 +1,259 @@
@@ -700,7 +700,7 @@ index 00000000..bb0f0574
 +            </div>
 +          ) : (
 +            <div key={row.id} className="min-w-0 space-y-1">
-+              <div className="flex h-5 items-center gap-1.5 text-xs font-medium">
++              <div className="flex h-5 items-center gap-1.5 text-xs font-normal text-muted-foreground">
 +                {name}
 +                {index === Math.min(1, visible.length - 1) && settings}
 +              </div>
