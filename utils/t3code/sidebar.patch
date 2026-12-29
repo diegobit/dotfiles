@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..ae45a909 100644
+index 32047c88..4702b428 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -73,7 +73,45 @@ index 32047c88..ae45a909 100644
    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
    expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
  });
-@@ -1630,69 +1665,117 @@ describe("sidebar thread card layout", () => {
+@@ -284,6 +319,37 @@ it("keeps unrelated projects filtered out when a thread outside the filter opens
+   await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
+ });
+ 
++it("shows the draft pen on the open thread until the prompt is cleared", async () => {
++  using stack = new DisposableStack();
++  const initial = useComposerDraftStore.getState();
++  stack.defer(() => useComposerDraftStore.setState(initial, true));
++  const web = project("web");
++  const thread = threadShell(web.id, 0);
++  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
++  vi.mocked(useProjects).mockReturnValue([web]);
++  vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
++  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
++  vi.mocked(useHandleNewThread).mockReturnValue({
++    activeDraftThread: null,
++    activeThread: null,
++    defaultProjectRef: null,
++    defaultProjectFallbackReady: true,
++    handleNewThread: vi.fn(),
++    routeDraftId: null,
++    routeThreadRef: threadRef,
++  });
++  await using screen = await render(
++    <SidebarProvider>
++      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++    </SidebarProvider>,
++  );
++  const pen = screen.getByTestId(`sidebar-draft-indicator-${thread.id}`);
++  await act(() => initial.setPrompt(threadRef, "Unsent message"));
++  await expect.element(pen).toBeVisible();
++  await act(() => initial.setPrompt(threadRef, ""));
++  await expect.element(pen).not.toBeInTheDocument();
++});
++
+ // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
+ describe("sidebar numbered jumps", () => {
+   it("numbers the unsent draft at the top before the threads below it", async () => {
+@@ -1630,69 +1696,117 @@ describe("sidebar thread card layout", () => {
  
  describe("sidebar thread group collapse", () => {
    // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
@@ -250,7 +288,7 @@ index 32047c88..ae45a909 100644
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1709,6 +1792,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1823,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -258,7 +296,7 @@ index 32047c88..ae45a909 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1810,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1841,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1954,7 +1992,7 @@ index 9fe3b4e1..84e929f5 100644
            )}
          >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100eff..10b23594 100644
+index c0100eff..fad0273f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -590,9 +590,6 @@ type SortableThreadRowBag = Pick<
@@ -1975,7 +2013,26 @@ index c0100eff..10b23594 100644
    /** Outline rows: the group's color, drawn behind the row. */
    groupTint?: ProjectIconColor | undefined;
    layout: SidebarRowLayout;
-@@ -1303,25 +1301,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1080,7 +1078,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   });
+   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
+   const terminalProcessCount = runningTerminalIds.length;
+-  const hasUnsentDraft = useThreadHasUnsentDraft(props.isRouteThread ? null : threadRef);
++  const hasUnsentDraft = useThreadHasUnsentDraft(threadRef);
++  const canDiscardDraft = hasUnsentDraft && !props.isRouteThread;
+   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
+     event.preventDefault();
+     event.stopPropagation();
+@@ -1290,7 +1289,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   // Closing here, not just masking, keeps the menu from reopening when the button returns.
+   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
+   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
+-  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
++  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || canDiscardDraft;
+   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
+   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
+     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
+@@ -1303,25 +1302,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    };
  
    // A thread dragged on its own can land in another group, so it drops its tint.
@@ -2008,7 +2065,7 @@ index c0100eff..10b23594 100644
      shouldRecede &&
        (status === "preparing" || status === "working") &&
        "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
-@@ -1852,6 +1845,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1852,6 +1846,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    const topTokens = tokensFor("top").filter((token) => token !== slotTime);
    // The pin sits after a leading project icon, where it sat before the line could be arranged.
    const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
@@ -2019,7 +2076,7 @@ index c0100eff..10b23594 100644
    const metaLine = bottomFolds ? null : (
      <div
        className={cn(
-@@ -1864,7 +1861,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1864,7 +1862,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
        )}
      >
@@ -2030,7 +2087,7 @@ index c0100eff..10b23594 100644
      </div>
    );
    const titleLineItems = renderLine("middle", tokensFor("middle"));
-@@ -1880,6 +1879,41 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1880,6 +1880,41 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    })}rem`;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
@@ -2072,7 +2129,7 @@ index c0100eff..10b23594 100644
    if (variant !== "card") {
      const outline = variant === "outline";
      const multiline = variant === "folder-multiline" || outline;
-@@ -1913,38 +1947,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1913,38 +1948,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          {...(fileDropHandlers ?? {})}
          className={cn(
            "list-none",
@@ -2114,7 +2171,7 @@ index c0100eff..10b23594 100644
          <ThreadHoverCardTrigger
            card={detailsTooltip}
            disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
-@@ -1967,7 +1975,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1967,7 +1976,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                aria-busy={isRegeneratingTitle || undefined}
                className={cn(
                  rowSurfaceClassName,
@@ -2123,7 +2180,7 @@ index c0100eff..10b23594 100644
                  multiline
                    ? "flex flex-col justify-center px-2.5 py-1.5"
                    : "flex h-9 items-center gap-2.5 px-2.5",
-@@ -2004,7 +2012,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2004,7 +2013,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                </span>
              )}
              {outline && shows("projectIcon") ? projectFavicon : null}
@@ -2131,7 +2188,7 @@ index c0100eff..10b23594 100644
              {title}
              {outline ? (
                // The title keeps most of the line: a long machine name truncates first.
-@@ -2014,6 +2021,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2014,6 +2022,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              ) : multiline ? (
                titleLineItems
              ) : null}
@@ -2139,7 +2196,7 @@ index c0100eff..10b23594 100644
              {pinIndicator}
              {hostPressureIcon}
              {multiline || !shows("terminals") ? null : terminalStatusIcon}
-@@ -2180,12 +2188,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2180,12 +2189,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
        // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
        className={cn(
@@ -2156,7 +2213,7 @@ index c0100eff..10b23594 100644
        <ThreadHoverCardTrigger
          card={detailsTooltip}
          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
-@@ -2200,7 +2210,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2200,7 +2211,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              aria-current={accessibility.current}
              data-testid="sidebar-row-card"
              aria-busy={isRegeneratingTitle || undefined}
@@ -2166,7 +2223,7 @@ index c0100eff..10b23594 100644
              onClick={handleClick}
              onPointerEnter={intentPrefetch.onPointerEnter}
              onPointerLeave={intentPrefetch.onPointerLeave}
-@@ -2234,7 +2245,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2234,7 +2246,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  LINE_BADGE_ROOM_CLASS_NAME,
                )}
              >
@@ -2174,7 +2231,7 @@ index c0100eff..10b23594 100644
                {renderLine("top", topTokens.slice(0, leadingTopTokens))}
                {/* Left of the status slot, the pin would slide when hover swaps the
                    label for the wider row controls. */}
-@@ -2242,6 +2252,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2242,6 +2253,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {hostPressureIcon}
                {renderLine("top", topTokens.slice(leadingTopTokens))}
              </div>
@@ -2182,7 +2239,16 @@ index c0100eff..10b23594 100644
              {sortable?.isDragging ? (
                dragDestination
              ) : (
-@@ -2352,6 +2363,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2281,7 +2293,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
+                     )}
+                   >
+-                    {hasUnsentDraft ? (
++                    {canDiscardDraft ? (
+                       <SharedTooltipTrigger
+                         render={
+                           <button
+@@ -2352,6 +2364,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                )}
              >
                {titleLineItems}
@@ -2190,7 +2256,7 @@ index c0100eff..10b23594 100644
              </div>
            )}
            {metaLine}
-@@ -2525,7 +2537,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2525,7 +2538,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
              className={cn(
                "group/sidebar-row flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm outline-none",
                props.isHighlighted || props.isRouteActive
