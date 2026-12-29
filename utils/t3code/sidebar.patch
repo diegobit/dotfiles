@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..b41c440d 100644
+index 32047c88..ec99b801 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -112,6 +112,36 @@ index 32047c88..b41c440d 100644
    });
  });
  
+@@ -1709,6 +1762,7 @@ describe("sidebar thread group rows", () => {
+     const activeProject = project("active");
+     vi.mocked(useProjects).mockReturnValue([activeProject]);
+     vi.mocked(useQuietThreadShells).mockReturnValue([
++      threadShell(activeProject.id, 0),
+       makeThreadFixture({
+         environmentId: activeProject.environmentId,
+         projectId: activeProject.id,
+@@ -1726,9 +1780,20 @@ describe("sidebar thread group rows", () => {
+       </SidebarProvider>,
+     );
+     const groupedRow = () =>
+-      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-outline"]');
++      screen.container.querySelector<HTMLElement>(
++        '[data-sidebar-parent="group:active:icon-group"][data-testid="sidebar-row-card"]',
++      );
+     await expect.poll(groupedRow).not.toBeNull();
+ 
++    const regular = screen.container.querySelector<HTMLElement>(
++      '[data-testid="sidebar-row-card"]:not([data-sidebar-parent])',
++    );
++    expect(regular).not.toBeNull();
++    const card = (row: HTMLElement) =>
++      row.querySelector<HTMLElement>('[style*="--sidebar-card-height"]')!;
++    expect(card(groupedRow()!).style.getPropertyValue("--sidebar-card-height")).toBe(
++      card(regular!).style.getPropertyValue("--sidebar-card-height"),
++    );
+     expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
+   });
+ });
 diff --git a/apps/web/src/components/Sidebar.logic.test.ts b/apps/web/src/components/Sidebar.logic.test.ts
 index b30ce1ea..d131d4ce 100644
 --- a/apps/web/src/components/Sidebar.logic.test.ts
@@ -268,7 +298,7 @@ index f50ab051..82ea191f 100644
 +    .flatMap((block) => block.members);
 +}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e10970..da6381d3 100644
+index 51e10970..7a67d982 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -52,7 +52,11 @@ import {
@@ -525,7 +555,30 @@ index 51e10970..da6381d3 100644
                </div>
              ) : null}
            </SidebarGroup>
-@@ -4213,6 +4289,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4070,15 +4146,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                       const isCard =
+                         section === "active" || section === "pinned" || section === "working";
+                       const outline = outlines.get(threadKey);
+-                      const rowVariant = outline
+-                        ? "outline"
+-                        : folderRow
+-                          ? folderRowsMultiline
+-                            ? "folder-multiline"
+-                            : "folder"
+-                          : isCard
+-                            ? "card"
+-                            : "slim";
++                      const rowVariant = folderRow
++                        ? folderRowsMultiline
++                          ? "folder-multiline"
++                          : "folder"
++                        : isCard
++                          ? "card"
++                          : "slim";
+                       return (
+                         <MemoSortableThreadRow
+                           key={threadKey}
+@@ -4213,6 +4287,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          items.push(
                            <SidebarThreadGroup
                              key={outline.id}
@@ -1600,7 +1653,7 @@ index 9fe3b4e1..ffb0c1ca 100644
            )}
          >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100eff..cab945b4 100644
+index c0100eff..57179f2c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -590,9 +590,6 @@ type SortableThreadRowBag = Pick<
@@ -1613,6 +1666,17 @@ index c0100eff..cab945b4 100644
  export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
  
  /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
+@@ -1303,8 +1300,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   };
+ 
+   // A thread dragged on its own can land in another group, so it drops its tint.
+-  const groupTint =
+-    variant === "outline" && props.dragInGroup == null ? props.groupTint : undefined;
++  const grouped = props.activeGroup !== undefined || variant === "outline";
++  const groupTint = grouped && props.dragInGroup == null ? props.groupTint : undefined;
+   const rowSurfaceClassName = cn(
+     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+     variantAction === "unsettle" &&
 @@ -1314,14 +1311,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
        : isSelected || props.sweepAction !== null
@@ -1653,7 +1717,97 @@ index c0100eff..cab945b4 100644
      </div>
    );
    const titleLineItems = renderLine("middle", tokensFor("middle"));
-@@ -2004,7 +2002,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1880,6 +1878,38 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   })}rem`;
+   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+ 
++  // Group membership changes the gutter, not the layout of the thread itself.
++  const groupClasses = cn(
++    props.followsGroupDrag && "z-20 bg-sidebar",
++    // A dragged row sits at the depth the drop gives it.
++    (props.dragInGroup ?? grouped) && "ps-5",
++    grouped && "relative",
++    groupTint &&
++      cn(
++        "isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
++        props.lastInGroup && "before:rounded-b-md",
++        projectIconTintClassName(groupTint),
++      ),
++  );
++  const connector =
++    grouped && props.dragInGroup !== false ? (
++      // One opacity group: the rail and the branch share pixels where they meet, and two
++      // translucent lines add up there. It ends at the row surface.
++      <span
++        aria-hidden
++        className={cn(
++          "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
++          "text-sidebar-foreground",
++          props.activeGroup ? "opacity-40" : "opacity-20",
++        )}
++      >
++        {props.lastInGroup ? null : (
++          <span className="absolute inset-y-0 start-0 border-s border-current" />
++        )}
++        {/* Meet the center of the row at any card height. */}
++        <span className="absolute start-0 top-0 h-1/2 w-full rounded-es border-s border-b border-current" />
++      </span>
++    ) : null;
+   if (variant !== "card") {
+     const outline = variant === "outline";
+     const multiline = variant === "folder-multiline" || outline;
+@@ -1913,38 +1943,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         {...(fileDropHandlers ?? {})}
+         className={cn(
+           "list-none",
+-          !outline && skipOffscreenClassName,
++          !grouped && skipOffscreenClassName,
+           sortable?.isDragging && "relative z-20",
+-          props.followsGroupDrag && "z-20 bg-sidebar",
+-          // A dragged row sits at the depth the drop gives it.
+-          (props.dragInGroup ?? outline) && "ps-5",
+-          outline && "relative",
+-          groupTint &&
+-            cn(
+-              "isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
+-              props.lastInGroup && "before:rounded-b-md",
+-              projectIconTintClassName(groupTint),
+-            ),
++          groupClasses,
+         )}
+       >
+-        {outline && props.dragInGroup !== false ? (
+-          // One opacity group: the rail and the branch share pixels where they meet, and two
+-          // translucent lines add up there. It ends at the row surface.
+-          <span
+-            aria-hidden
+-            className={cn(
+-              "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
+-              "text-sidebar-foreground",
+-              props.activeGroup ? "opacity-40" : "opacity-20",
+-            )}
+-          >
+-            {props.lastInGroup ? null : (
+-              <span className="absolute inset-y-0 start-0 border-s border-current" />
+-            )}
+-            {/* Meets the middle of the title line at any interface font size. */}
+-            <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
+-          </span>
+-        ) : null}
++        {connector}
+         <ThreadHoverCardTrigger
+           card={detailsTooltip}
+           disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+@@ -1967,7 +1971,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               aria-busy={isRegeneratingTitle || undefined}
+               className={cn(
+                 rowSurfaceClassName,
+-                outline && skipOffscreenClassName,
++                grouped && skipOffscreenClassName,
+                 multiline
+                   ? "flex flex-col justify-center px-2.5 py-1.5"
+                   : "flex h-9 items-center gap-2.5 px-2.5",
+@@ -2004,7 +2008,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                </span>
              )}
              {outline && shows("projectIcon") ? projectFavicon : null}
@@ -1661,7 +1815,7 @@ index c0100eff..cab945b4 100644
              {title}
              {outline ? (
                // The title keeps most of the line: a long machine name truncates first.
-@@ -2014,6 +2011,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2014,6 +2017,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              ) : multiline ? (
                titleLineItems
              ) : null}
@@ -1669,7 +1823,34 @@ index c0100eff..cab945b4 100644
              {pinIndicator}
              {hostPressureIcon}
              {multiline || !shows("terminals") ? null : terminalStatusIcon}
-@@ -2234,7 +2232,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2180,12 +2184,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
+       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
+       className={cn(
+-        "list-none py-0.5 [content-visibility:auto]",
++        "list-none py-0.5",
++        !grouped && "[content-visibility:auto]",
+         sortable?.isDragging && "relative z-20",
+-        props.dragInGroup && "ps-5",
++        groupClasses,
+       )}
+       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+     >
++      {connector}
+       <ThreadHoverCardTrigger
+         card={detailsTooltip}
+         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+@@ -2200,7 +2206,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             aria-current={accessibility.current}
+             data-testid="sidebar-row-card"
+             aria-busy={isRegeneratingTitle || undefined}
+-            className={rowSurfaceClassName}
++            className={cn(rowSurfaceClassName, grouped && "[content-visibility:auto]")}
++            style={grouped ? { containIntrinsicSize: `auto ${cardHeight}` } : undefined}
+             onClick={handleClick}
+             onPointerEnter={intentPrefetch.onPointerEnter}
+             onPointerLeave={intentPrefetch.onPointerLeave}
+@@ -2234,7 +2241,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  LINE_BADGE_ROOM_CLASS_NAME,
                )}
              >
@@ -1677,7 +1858,7 @@ index c0100eff..cab945b4 100644
                {renderLine("top", topTokens.slice(0, leadingTopTokens))}
                {/* Left of the status slot, the pin would slide when hover swaps the
                    label for the wider row controls. */}
-@@ -2242,6 +2239,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2242,6 +2248,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {hostPressureIcon}
                {renderLine("top", topTokens.slice(leadingTopTokens))}
              </div>
@@ -1685,7 +1866,7 @@ index c0100eff..cab945b4 100644
              {sortable?.isDragging ? (
                dragDestination
              ) : (
-@@ -2352,6 +2350,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2352,6 +2359,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                )}
              >
                {titleLineItems}
