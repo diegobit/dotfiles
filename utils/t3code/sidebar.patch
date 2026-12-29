@@ -878,6 +878,55 @@ index 9905562a..f7e55eee 100644
            context:
              visible.context && props.usage.contextWindow ? (
                <ThreadDetailsContext usage={props.usage.contextWindow} />
+diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+index d075aa79..031b64f2 100644
+--- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
++++ b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+@@ -33,7 +33,6 @@ import {
+ } from "../../composerDraftStore";
+ import {
+   draftPenClassName,
+-  draftSurfaceClassName,
+   JUMP_HINT_SLOT_CLASS_NAME,
+   JumpHintBadge,
+   sidebarCardHeightRem,
+@@ -231,7 +230,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+           props.isActive
+             ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+-            : draftSurfaceClassName,
++            : "bg-transparent hover:bg-sidebar-row-hover",
+           isFileDragOver && "ring-1 ring-inset ring-primary/70",
+         )}
+         {...fileDropHandlers}
+@@ -244,7 +243,6 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+           style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
+         >
+           <div className="flex h-5 min-w-0 items-center gap-1.5">
+-            <SquarePenIcon aria-hidden className={draftPenClassName} />
+             {props.project ? (
+               <ProjectFavicon
+                 project={props.project}
+@@ -284,11 +282,14 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+               {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
+             </span>
+           </div>
+-          <div
+-            className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
+-            dir={markdownProseDirection(preview)}
+-          >
+-            {preview}
++          <div className="mt-0.5 flex items-center gap-1.5">
++            <span
++              className="min-w-0 flex-1 truncate text-start text-sm font-medium text-foreground/90"
++              dir={markdownProseDirection(preview)}
++            >
++              {preview}
++            </span>
++            <SquarePenIcon aria-hidden className={draftPenClassName} />
+           </div>
+         </div>
+       </div>
 diff --git a/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx b/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx
 index 24050b1a..f9cf5e07 100644
 --- a/apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx
@@ -1236,6 +1285,100 @@ index 9c1e0b62..bdc7b3ad 100644
 +    <FoldersIcon className="size-4" />
 +  );
  }
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100eff..cab945b4 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -590,9 +590,6 @@ type SortableThreadRowBag = Pick<
+   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
+ >;
+ 
+-export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
+-/** Stronger inside a colored group, whose own tint mutes the amber. */
+-const groupedDraftSurfaceClassName = "bg-warning/8 hover:bg-warning/12";
+ export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
+ 
+ /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
+@@ -1314,14 +1311,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+       : isSelected || props.sweepAction !== null
+         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+-        : hasUnsentDraft
+-          ? cn(
+-              groupTint ? groupedDraftSurfaceClassName : draftSurfaceClassName,
+-              "text-sidebar-foreground",
+-            )
+-          : shouldRecede
+-            ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+-            : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
++        : shouldRecede
++          ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
++          : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+     shouldRecede &&
+       (status === "preparing" || status === "working") &&
+       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
+@@ -1852,6 +1844,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
+   // The pin sits after a leading project icon, where it sat before the line could be arranged.
+   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
++  // Keep the pen before the right-hand badges, away from the top line's hover actions.
++  const bottomTokens = tokensFor("bottom");
++  const spacer = bottomTokens.findIndex((token) => token.id === "spacer");
++  const penIndex = draftIndicator && spacer >= 0 ? spacer + 1 : bottomTokens.length;
+   const metaLine = bottomFolds ? null : (
+     <div
+       className={cn(
+@@ -1864,7 +1860,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
+       )}
+     >
+-      {renderLine("bottom", tokensFor("bottom"))}
++      {renderLine("bottom", bottomTokens.slice(0, penIndex))}
++      {draftIndicator}
++      {penIndex < bottomTokens.length && renderLine("bottom", bottomTokens.slice(penIndex))}
+     </div>
+   );
+   const titleLineItems = renderLine("middle", tokensFor("middle"));
+@@ -2004,7 +2002,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               </span>
+             )}
+             {outline && shows("projectIcon") ? projectFavicon : null}
+-            {draftIndicator}
+             {title}
+             {outline ? (
+               // The title keeps most of the line: a long machine name truncates first.
+@@ -2014,6 +2011,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             ) : multiline ? (
+               titleLineItems
+             ) : null}
++            {(!multiline || bottomFolds) && draftIndicator}
+             {pinIndicator}
+             {hostPressureIcon}
+             {multiline || !shows("terminals") ? null : terminalStatusIcon}
+@@ -2234,7 +2232,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 LINE_BADGE_ROOM_CLASS_NAME,
+               )}
+             >
+-              {draftIndicator}
+               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
+               {/* Left of the status slot, the pin would slide when hover swaps the
+                   label for the wider row controls. */}
+@@ -2242,6 +2239,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               {hostPressureIcon}
+               {renderLine("top", topTokens.slice(leadingTopTokens))}
+             </div>
++            {bottomFolds && middleFolds && draftIndicator}
+             {sortable?.isDragging ? (
+               dragDestination
+             ) : (
+@@ -2352,6 +2350,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               )}
+             >
+               {titleLineItems}
++              {bottomFolds && draftIndicator}
+             </div>
+           )}
+           {metaLine}
 diff --git a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
 index 989f9422..dcba48a6 100644
 --- a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
