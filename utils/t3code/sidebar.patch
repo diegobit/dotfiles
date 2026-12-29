@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..675ba30f 100644
+index 32047c88..ebde14d9 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -94,7 +94,7 @@ index 32047c88..675ba30f 100644
        thread("snoozed-1", true),
        thread("snoozed-2", true),
      ]);
-@@ -1689,9 +1734,22 @@ describe("sidebar thread group collapse", () => {
+@@ -1689,9 +1734,24 @@ describe("sidebar thread group collapse", () => {
          `button[data-sidebar-row="group:${section}:shared-group"]`,
        )!;
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
@@ -105,6 +105,8 @@ index 32047c88..675ba30f 100644
 +    const header = heading("snoozed").querySelector("[data-group-heading]")!;
 +    expect(header).toBe(heading("snoozed").firstElementChild);
 +    expect(header.querySelector(".lucide-folder")).not.toBeNull();
++    expect(heading("snoozed").textContent).toContain("t3code");
++    expect(heading("snoozed").textContent).not.toContain("Latest activity");
      await userEvent.click(heading("snoozed"));
 +    expect(heading("snoozed").firstElementChild).toBe(header);
 +    expect(header.querySelector(".lucide-folder-open")).not.toBeNull();
@@ -117,7 +119,7 @@ index 32047c88..675ba30f 100644
    });
  });
  
-@@ -1709,6 +1767,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1769,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -125,7 +127,7 @@ index 32047c88..675ba30f 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1785,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1787,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -303,7 +305,7 @@ index f50ab051..82ea191f 100644
 +    .flatMap((block) => block.members);
 +}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e10970..7a67d982 100644
+index 51e10970..96ec9171 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -52,7 +52,11 @@ import {
@@ -583,11 +585,18 @@ index 51e10970..7a67d982 100644
                        return (
                          <MemoSortableThreadRow
                            key={threadKey}
-@@ -4213,6 +4287,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4213,6 +4287,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          items.push(
                            <SidebarThreadGroup
                              key={outline.id}
 +                            cardHeightRem={draftCardHeightRem(rowLayout)}
++                            summaryContext={(thread) =>
++                              projectDisplayNameByKey.get(
++                                `${thread.environmentId}:${thread.projectId}`,
++                              ) ??
++                              environmentLabelById.get(thread.environmentId) ??
++                              null
++                            }
                              outline={outline}
                              tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                              canEdit={canOperateThreads(outline.members)}
@@ -1408,7 +1417,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..f1a43871 100644
+index 9fe3b4e1..551165ca 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -37,6 +37,8 @@ import {
@@ -1470,15 +1479,16 @@ index 9fe3b4e1..f1a43871 100644
      }
    }
    return best;
-@@ -244,6 +255,7 @@ export function useSidebarOutlines(input: {
+@@ -244,6 +255,8 @@ export function useSidebarOutlines(input: {
  }
  
  export function SidebarThreadGroup(props: {
++  summaryContext: (thread: Thread) => string | null;
 +  cardHeightRem: number;
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -321,6 +333,16 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +334,16 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1495,7 +1505,7 @@ index 9fe3b4e1..f1a43871 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,11 +372,12 @@ export function SidebarThreadGroup(props: {
+@@ -350,11 +373,12 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1511,7 +1521,7 @@ index 9fe3b4e1..f1a43871 100644
              projectIconTintClassName(props.tint),
            ),
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
-@@ -388,73 +411,96 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +412,106 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
@@ -1522,6 +1532,9 @@ index 9fe3b4e1..f1a43871 100644
            // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
 -          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 +          "flex min-w-0 flex-1 flex-col items-stretch cursor-pointer rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
++          collapsed &&
++            !props.tint &&
++            "bg-sidebar-foreground/[0.035] ring-1 ring-inset ring-sidebar-foreground/[0.07]",
            active
              ? "text-sidebar-foreground"
              : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
@@ -1581,7 +1594,9 @@ index 9fe3b4e1..f1a43871 100644
 +          <ChevronDownIcon
 +            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
 +          />
-+          {collapsed ? (
++          {group.icon ? (
++            <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" />
++          ) : collapsed ? (
 +            <FolderIcon aria-hidden className="size-4 shrink-0 fill-current/10" />
            ) : (
 -            <>
@@ -1590,7 +1605,6 @@ index 9fe3b4e1..f1a43871 100644
 -            </>
 +            <FolderOpenIcon aria-hidden className="size-4 shrink-0" />
            )}
-+          {group.icon ? <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" /> : null}
 +          <SharedTooltipTrigger
 +            render={
 +              <span
@@ -1634,17 +1648,23 @@ index 9fe3b4e1..f1a43871 100644
 +          </span>
          </span>
 +        {showSummary && summaryThread && (
-+          <span className="flex h-5 shrink-0 ps-5 min-w-0 items-center gap-1.5 text-xs font-normal text-secondary-label">
++          <span className="relative flex h-5 shrink-0 ps-11 min-w-0 items-center text-xs font-normal text-secondary-label/80">
 +            {status ? (
 +              <>
-+                <TopStatusIcon
-+                  icon={status.icon}
-+                  className={status.icon === "waiting" ? "text-info-foreground" : status.className}
-+                />
++                <span className="absolute start-5 flex size-4 items-center justify-center">
++                  <TopStatusIcon
++                    icon={status.icon}
++                    className={
++                      status.icon === "waiting" ? "text-info-foreground" : status.className
++                    }
++                  />
++                </span>
 +                <span className="truncate">{status.label}</span>
 +              </>
 +            ) : (
-+              <span className="truncate">{gt`Latest activity`}</span>
++              <span className="truncate" dir="auto">
++                {props.summaryContext(summaryThread)}
++              </span>
 +            )}
 +            <span className="ms-auto shrink-0 tabular-nums">
 +              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(summaryThread)} />
@@ -1655,7 +1675,7 @@ index 9fe3b4e1..f1a43871 100644
 +          <span
 +            data-group-preview=""
 +            dir="auto"
-+            className="block h-4 ps-5 shrink-0 truncate text-xs font-normal text-secondary-label"
++            className="mt-0.5 block h-4 ps-11 shrink-0 truncate text-xs font-normal text-sidebar-foreground/65"
 +          >
 +            {summaryThread.title}
 +          </span>
@@ -1663,7 +1683,7 @@ index 9fe3b4e1..f1a43871 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +515,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +526,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
