@@ -1439,7 +1439,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..13490e9f 100644
+index 9fe3b4e1..65817fc9 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1644,10 +1644,10 @@ index 9fe3b4e1..13490e9f 100644
 -          ),
 +        "group/thread-group relative flex shrink-0 list-none items-center",
 +        "py-0.5",
-+        // A collapsed group keeps the active chat visible. Join its rail below the chevron.
++        // A collapsed group keeps the active chat visible. Match the open heading height (h-9 plus py-0.5).
 +        collapsed &&
 +          active &&
-+          "after:pointer-events-none after:absolute after:start-3 after:top-8 after:bottom-0 after:border-s after:border-sidebar-foreground/40",
++          "after:pointer-events-none after:absolute after:start-3 after:top-10 after:bottom-0 after:border-s after:border-sidebar-foreground/40",
 +        !collapsed &&
 +          "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md before:border-x before:border-t before:border-sidebar-foreground/[0.07]",
 +        !collapsed &&
