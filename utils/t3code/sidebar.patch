@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..ebde14d9 100644
+index 32047c88..eecc9e20 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -73,12 +73,17 @@ index 32047c88..ebde14d9 100644
    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
    expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
  });
-@@ -1659,8 +1694,18 @@ describe("sidebar thread group collapse", () => {
+@@ -1657,11 +1692,23 @@ describe("sidebar thread group collapse", () => {
+           : {}),
+       });
  
-     vi.mocked(useProjects).mockReturnValue([proj]);
+-    vi.mocked(useProjects).mockReturnValue([proj]);
++    const other = project("hack");
++    vi.mocked(useProjects).mockReturnValue([proj, other]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
 -      thread("active-1", false),
 -      thread("active-2", false),
+-      thread("snoozed-1", true),
 +      { ...thread("active-1", false), latestUserMessageAt: "2026-02-01T00:00:00.000Z" },
 +      {
 +        ...thread("active-2", false),
@@ -91,10 +96,12 @@ index 32047c88..ebde14d9 100644
 +          updatedAt: "2026-01-01T00:00:00.000Z",
 +        },
 +      },
-       thread("snoozed-1", true),
++      { ...thread("snoozed-1", true), latestUserMessageAt: "2026-03-01T00:00:00.000Z" },
++      { ...thread("snoozed-3", true), projectId: other.id },
        thread("snoozed-2", true),
      ]);
-@@ -1689,9 +1734,24 @@ describe("sidebar thread group collapse", () => {
+     vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+@@ -1689,9 +1736,24 @@ describe("sidebar thread group collapse", () => {
          `button[data-sidebar-row="group:${section}:shared-group"]`,
        )!;
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
@@ -105,7 +112,7 @@ index 32047c88..ebde14d9 100644
 +    const header = heading("snoozed").querySelector("[data-group-heading]")!;
 +    expect(header).toBe(heading("snoozed").firstElementChild);
 +    expect(header.querySelector(".lucide-folder")).not.toBeNull();
-+    expect(heading("snoozed").textContent).toContain("t3code");
++    expect(heading("snoozed").querySelector("[data-group-projects]")?.textContent).toBe("t3code+1");
 +    expect(heading("snoozed").textContent).not.toContain("Latest activity");
      await userEvent.click(heading("snoozed"));
 +    expect(heading("snoozed").firstElementChild).toBe(header);
@@ -119,7 +126,7 @@ index 32047c88..ebde14d9 100644
    });
  });
  
-@@ -1709,6 +1769,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1771,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -127,7 +134,7 @@ index 32047c88..ebde14d9 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1787,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1789,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1427,7 +1434,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..e87bba11 100644
+index 9fe3b4e1..06524179 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -37,6 +37,8 @@ import {
@@ -1498,7 +1505,7 @@ index 9fe3b4e1..e87bba11 100644
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -321,6 +334,16 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +334,28 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1512,10 +1519,22 @@ index 9fe3b4e1..e87bba11 100644
 +      ))
 +    : null;
 +  const showSummary = collapsed && props.cardHeightRem >= 78 / 16;
++  // Lead with the preview's project, even when a priority status changes the preview.
++  const projects = new Map<string, string>();
++  if (showSummary && summaryThread) {
++    for (const member of [summaryThread, ...members]) {
++      const projectKey = `${member.environmentId}:${member.projectId}`;
++      if (!projects.has(projectKey)) {
++        const name = props.summaryContext(member);
++        if (name) projects.set(projectKey, name);
++      }
++    }
++  }
++  const projectNames = Array.from(projects.values());
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +373,11 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +385,11 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1534,7 +1553,7 @@ index 9fe3b4e1..e87bba11 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +409,103 @@ export function SidebarThreadGroup(props: {
+@@ -388,73 +421,121 @@ export function SidebarThreadGroup(props: {
          data-sidebar-parent={
            section === "active" || section === "pinned" ? undefined : `shelf:${section}`
          }
@@ -1671,11 +1690,29 @@ index 9fe3b4e1..e87bba11 100644
 +                </span>
 +                <span className="truncate">{status.label}</span>
 +              </>
-+            ) : (
-+              <span className="truncate" dir="auto">
-+                {props.summaryContext(summaryThread)}
++            ) : null}
++            {projectNames.length > 1 ? (
++              <SharedTooltipTrigger
++                render={
++                  <span className="flex min-w-0 items-center gap-1.5 pe-2" data-group-projects="" />
++                }
++                label={<span className="whitespace-pre-line">{projectNames.join("\n")}</span>}
++                align="start"
++                disabled={isDragging || menuOpen}
++              >
++                {status && <span className="ps-1.5">·</span>}
++                <span className="truncate" dir="auto">
++                  {projectNames[0]}
++                </span>
++                <span className="shrink-0 tabular-nums text-secondary-label">
++                  +{projectNames.length - 1}
++                </span>
++              </SharedTooltipTrigger>
++            ) : !status ? (
++              <span className="truncate pe-2" dir="auto">
++                {projectNames[0]}
 +              </span>
-+            )}
++            ) : null}
 +            <span className="ms-auto shrink-0 tabular-nums">
 +              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(summaryThread)} />
 +            </span>
@@ -1693,7 +1730,7 @@ index 9fe3b4e1..e87bba11 100644
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +520,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +550,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
