@@ -480,10 +480,10 @@ index 51e10970..877771f2 100644
            </SidebarGroup>
 diff --git a/apps/web/src/components/chat/DiegoUsage.tsx b/apps/web/src/components/chat/DiegoUsage.tsx
 new file mode 100644
-index 00000000..7a3a5504
+index 00000000..4e9dd036
 --- /dev/null
 +++ b/apps/web/src/components/chat/DiegoUsage.tsx
-@@ -0,0 +1,259 @@
+@@ -0,0 +1,298 @@
 +import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 +import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 +import { barColor } from "../usage/UsageLimits";
@@ -498,7 +498,13 @@ index 00000000..7a3a5504
 +import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 +import * as Schema from "effect/Schema";
 +import { useGT, useMessages } from "gt-react";
-+import { GaugeIcon, SlidersHorizontalIcon, CheckIcon } from "lucide-react";
++import {
++  ArrowUpIcon,
++  ArrowDownIcon,
++  GaugeIcon,
++  SlidersHorizontalIcon,
++  CheckIcon,
++} from "lucide-react";
 +import { useState } from "react";
 +import { useLocalStorage } from "../../hooks/useLocalStorage";
 +import { useNowMinute } from "../../hooks/useNowMinute";
@@ -530,7 +536,7 @@ index 00000000..7a3a5504
 +]);
 +
 +const windowSchema = Schema.Record(Schema.String, Schema.Boolean);
-+const hiddenSchema = Schema.Array(Schema.String);
++const accountIdsSchema = Schema.Array(Schema.String);
 +export function useDiegoUsageVisible() {
 +  return useLocalStorage("t3code:diego:usage-visible", true, Schema.Boolean);
 +}
@@ -552,7 +558,8 @@ index 00000000..7a3a5504
 +  const m = useMessages();
 +  const now = Date.parse(`${useNowMinute()}:00Z`);
 +  const [editing, setEditing] = useState(false);
-+  const [hidden, setHidden] = useLocalStorage("t3code:diego:hidden-accounts", [], hiddenSchema);
++  const [hidden, setHidden] = useLocalStorage("t3code:diego:hidden-accounts", [], accountIdsSchema);
++  const [order, setOrder] = useLocalStorage("t3code:diego:account-order", [], accountIdsSchema);
 +  const [choices, setChoices] = useLocalStorage("t3code:diego:windows", {}, windowSchema);
 +  const accounts = [
 +    ...collectLimitAccounts(presentations).map((account) => {
@@ -585,6 +592,20 @@ index 00000000..7a3a5504
 +      })),
 +    ),
 +  ];
++  const rank = new Map(order.map((id, index) => [id, index]));
++  accounts.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
++  function moveAccount(index: number, delta: number) {
++    const current = accounts[index];
++    const other = accounts[index + delta];
++    if (!current || !other) return;
++    // Keep unavailable accounts in their saved slots when a machine disconnects.
++    const next = [...order, ...accounts.map((account) => account.id).filter((id) => !rank.has(id))];
++    const from = next.indexOf(current.id);
++    const to = next.indexOf(other.id);
++    next[from] = other.id;
++    next[to] = current.id;
++    setOrder(next);
++  }
 +  const rows = accounts.map((row) => {
 +    // Antigravity can report several session/weekly pairs, one per model family.
 +    const defaults = new Set(
@@ -677,6 +698,24 @@ index 00000000..7a3a5504
 +                  />
 +                  {name}
 +                </label>
++                <Button
++                  size="icon-xs"
++                  variant="ghost-muted"
++                  disabled={index === 0}
++                  aria-label={gt`Sposta in alto ${{ provider: label }}`}
++                  onClick={() => moveAccount(index, -1)}
++                >
++                  <ArrowUpIcon className="size-3.5" />
++                </Button>
++                <Button
++                  size="icon-xs"
++                  variant="ghost-muted"
++                  disabled={index === accounts.length - 1}
++                  aria-label={gt`Sposta in basso ${{ provider: label }}`}
++                  onClick={() => moveAccount(index, 1)}
++                >
++                  <ArrowDownIcon className="size-3.5" />
++                </Button>
 +                {index === 0 && settings}
 +              </div>
 +              {!hidden.includes(row.id) && (
@@ -1198,7 +1237,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
-index 989f9422..c31637cf 100644
+index 989f9422..dcba48a6 100644
 --- a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
 +++ b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
 @@ -1,3 +1,4 @@
@@ -1206,7 +1245,7 @@ index 989f9422..c31637cf 100644
  import { RegistryContext } from "@effect/atom-react";
  import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
  import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-@@ -88,3 +89,161 @@ it.each([
+@@ -88,3 +89,169 @@ it.each([
      second: await popoverBadge(/100% left/, "100%"),
    }).toEqual({ default: defaultBadge, second: secondBadge });
  });
@@ -1232,6 +1271,8 @@ index 989f9422..c31637cf 100644
 +    await expect.element(screen.getByText("82%")).toBeVisible();
 +    await expect.element(screen.getByText("81%")).toBeVisible();
 +    await screen.getByRole("button", { name: "Scegli provider" }).click();
++    await screen.getByRole("button", { name: "Sposta in alto AIT" }).click();
++    await expect.element(screen.getByRole("button", { name: "Sposta in alto AIT" })).toBeDisabled();
 +    await screen.getByRole("checkbox", { name: /AIT/ }).click();
 +    await screen.getByRole("button", { name: "Fine" }).click();
 +    await expect.element(screen.getByText("81%")).not.toBeInTheDocument();
@@ -1243,6 +1284,12 @@ index 989f9422..c31637cf 100644
 +  await screen.getByRole("checkbox", { name: /AIT/ }).click();
 +  await screen.getByRole("button", { name: "Fine" }).click();
 +  await expect.element(screen.getByText("19%")).toBeVisible();
++  expect(
++    screen.getByText("AIT", { exact: true }).element().getBoundingClientRect().left,
++  ).toBeLessThan(screen.getByText("DG", { exact: true }).element().getBoundingClientRect().left);
++  await screen.getByRole("button", { name: "Scegli provider" }).click();
++  await screen.getByRole("button", { name: "Sposta in basso AIT" }).click();
++  await expect.element(screen.getByRole("button", { name: "Sposta in basso AIT" })).toBeDisabled();
 +});
 +
 +it("shows only the main Antigravity pair by default and remembers window overrides", async () => {

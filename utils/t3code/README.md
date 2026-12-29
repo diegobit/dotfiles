@@ -64,3 +64,5 @@ Passa il mouse sulle percentuali per leggere il tempo al rinnovo, se disponibile
 Il pulsante dei cursori accanto al primo account permette di scegliere anche
 le singole quote. Per Antigravity sono preselezionate Session e Weekly.
 La sezione mostra due colonne di account senza scorrimento interno. Le barre da 3 px usano la palette scelta per Codex AIT, Codex Shared, Codex DG, Claude e Antigravity e i colori di Usage per gli altri account.
+
+Usa le frecce ↑ e ↓ nella selezione degli account per riordinarli. L’ordine viene salvato automaticamente su questo dispositivo e si legge da sinistra a destra, riga per riga.
