@@ -40,8 +40,6 @@ zoxide init fish --cmd z | source
 
 # try: https://github.com/tobi/try
 set -gx TRY_PATH ~/code/hack
-~/.local/try.rb init | source
-# eval "$(~/.local/try.rb init | string collect)"
 
 # fzf
 fzf --fish | source
@@ -104,6 +102,10 @@ if status is-interactive
 
     function trydg
         __try_cd /Users/diego/notes-dg $argv
+    end
+
+    function try
+        trydg $argv
     end
 
     abbr -a tw 'trywork'
