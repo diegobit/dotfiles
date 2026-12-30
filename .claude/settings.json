@@ -38,23 +38,57 @@
   },
   "extraKnownMarketplaces": {},
   "deniedMcpServers": [
-    { "serverName": "claude.ai Microsoft 365" },
-    { "serverName": "claude.ai New Relic" },
-    { "serverName": "claude.ai New Relic (2)" },
-    { "serverName": "claude.ai Swagger" },
-    { "serverName": "claude.ai Atlassian MCP" },
-    { "serverName": "claude.ai Atlassian Rovo" },
-    { "serverName": "claude.ai Gamma" },
-    { "serverName": "claude.ai Linear" },
-    { "serverName": "claude.ai Adobe Journey Optimizer" },
-    { "serverName": "claude.ai Adobe for creativity" },
-    { "serverName": "claude.ai Adobe Marketing Agent" },
-    { "serverName": "claude.ai Higgsfield" },
-    { "serverName": "claude.ai Miro" },
-    { "serverName": "claude.ai Slack" },
-    { "serverName": "claude.ai Figma" },
-    { "serverName": "claude.ai Helix PM" },
-    { "serverName": "claude.ai Google Cloud BigQuery" }
+    {
+      "serverName": "claude.ai Microsoft 365"
+    },
+    {
+      "serverName": "claude.ai New Relic"
+    },
+    {
+      "serverName": "claude.ai New Relic (2)"
+    },
+    {
+      "serverName": "claude.ai Swagger"
+    },
+    {
+      "serverName": "claude.ai Atlassian MCP"
+    },
+    {
+      "serverName": "claude.ai Atlassian Rovo"
+    },
+    {
+      "serverName": "claude.ai Gamma"
+    },
+    {
+      "serverName": "claude.ai Linear"
+    },
+    {
+      "serverName": "claude.ai Adobe Journey Optimizer"
+    },
+    {
+      "serverName": "claude.ai Adobe for creativity"
+    },
+    {
+      "serverName": "claude.ai Adobe Marketing Agent"
+    },
+    {
+      "serverName": "claude.ai Higgsfield"
+    },
+    {
+      "serverName": "claude.ai Miro"
+    },
+    {
+      "serverName": "claude.ai Slack"
+    },
+    {
+      "serverName": "claude.ai Figma"
+    },
+    {
+      "serverName": "claude.ai Helix PM"
+    },
+    {
+      "serverName": "claude.ai Google Cloud BigQuery"
+    }
   ],
   "effortLevel": "high",
   "awaySummaryEnabled": false,
@@ -87,6 +121,19 @@
           {
             "type": "command",
             "command": "terminal-notifier -title \"✅ Claude Code\" -message \"$(basename $(pwd)) Claude completed your task!\" -sender com.apple.Terminal"
+          }
+        ]
+      }
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent claude --feature-session-naming=false 2>/dev/null || true'",
+            "timeout": 5
           }
         ]
       }
