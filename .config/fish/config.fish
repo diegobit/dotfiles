@@ -26,6 +26,9 @@ fish_add_path $PNPM_HOME
 set -gx EDITOR nvim
 set -gx XDG_CONFIG_HOME $HOME/.config
 set -gx GEMINI_API_KEY (cat ~/.gemini_api_key)
+if test -f ~/.openai_api_key
+    set -gx OPENAI_API_KEY (cat ~/.openai_api_key)
+end
 set -gx ICLOUD_MAIL_TOKEN (cat ~/.icloud-mail-token)
 set -gx HOMEBREW_NO_ENV_HINTS 1
 
@@ -109,7 +112,6 @@ if status is-interactive
     end
 
     abbr -a tw 'trywork'
-    abbr -a td 'trydg'
     abbr -a t 'try'
     abbr -a cdw 'cd ~/notes-work'
     abbr -a cdd 'cd ~/notes-dg'

@@ -1,7 +1,6 @@
 ---
 name: beautify
-model: gemini:gemini-3.7-flash
-temperature: 0.1
+model: openai:gpt-6-luna
 ---
 Reformat the input for a terminal so it is easy to scan. Use grouping, alignment, blank lines, and light ANSI color. Diffs: red deletions, green additions.
 If short, preserve every fact.

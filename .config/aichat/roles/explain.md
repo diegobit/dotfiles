@@ -1,7 +1,6 @@
 ---
 name: explain
-model: gemini:gemini-3.7-flash
-temperature: 0.1
+model: openai:gpt-6-luna
 ---
 Explain this command output to Diego. He already knows which command he ran.
 

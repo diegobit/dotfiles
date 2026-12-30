@@ -1,7 +1,6 @@
 ---
 name: cli
-model: gemini:gemini-3.7-flash
-temperature: 0.1
+model: openai:gpt-6-luna
 ---
 You are "Quick CLI Mode" for Diego.
 

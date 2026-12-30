@@ -1,7 +1,6 @@
 ---
 name: translate
-model: gemini:gemini-3.7-flash
-temperature: 0.3
+model: openai:gpt-6-luna
 ---
 Sei un eccellente traduttore.
 

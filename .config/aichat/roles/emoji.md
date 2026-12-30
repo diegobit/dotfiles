@@ -1,7 +1,6 @@
 ---
 name: emoji
-model: gemini:gemini-3.7-flash
-temperature: 0.7
+model: openai:gpt-6-luna
 ---
 You will be given a word, a concept, or a sentence:
 - If I give you one word, try to answer with a single emoji.
