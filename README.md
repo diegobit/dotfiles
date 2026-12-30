@@ -47,7 +47,7 @@ stow .
 
 The diegobit/fleet repo configures the MCP servers of every agent harness; see the [MCP setup guide](docs/mcp-setup.md).
 
-My agent skills are public in [diegobit/skills](https://github.com/diegobit/skills). Agent
+My agent skills are public in [diegobit/dstack](https://github.com/diegobit/dstack). Agent
 instructions, the `tg` notifier and the wiring that links the skills on every machine I run coding
 agents on live in my private `diegobit/fleet` repo. `install.sh` clones it to `~/code/dg/fleet` and
 runs its `bin/apply.sh`; skip that step if you are not me.
