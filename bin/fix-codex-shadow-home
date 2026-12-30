@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""Repair T3 Codex shadow homes so a provider can start again.
+
+Stop Codex and T3 for the seat before running this. It is a supervised
+recovery tool. Codex can create another real top-level file as soon as it
+starts, so this does not prevent the next failure.
+
+T3 keeps a seat's auth.json in a private shadow home and symlinks every other
+shared entry into the real CODEX_HOME. On startup it disables the seat when
+any of those entries exists in the shadow home and is not a symlink.
+
+    fix-codex-shadow-home
+    fix-codex-shadow-home --dry-run
+    fix-codex-shadow-home --shadow ~/.codex-t3/codex-ait --shared ~/.codex
+
+With no paths, every Codex seat in ~/.t3/userdata/settings.json is repaired.
+A directory under ~/.codex-t3 is included only when several of its symlinks
+agree on the shared home. Replaced files are moved under ~/.codex-t3/detached/
+and nothing is deleted. auth.json is never read or changed. A SQLite database
+and its -wal/-shm files are moved together; a journal sitting beside an
+already-correct database link is left for you to review.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from dataclasses import dataclass
+
+# Must stay real files. A symlinked auth.json is a hard startup error.
+# auth.lock and models_cache.json are removed by T3 when they are symlinks.
+PRIVATE = {"auth.json", "auth.lock", "models_cache.json"}
+PRIVATE_UNLINK_IF_SYMLINK = {"auth.lock", "models_cache.json"}
+
+# Present in a shadow home on purpose. "logs" is shared; "log" is local.
+SHADOW_LOCAL = {"log", "memories", "tmp", ".DS_Store"}
+
+# T3 creates these in the shared home before linking them.
+KNOWN_DIRS = (
+    "sessions",
+    "archived_sessions",
+    "sqlite",
+    "shell_snapshots",
+    "worktrees",
+    "skills",
+    "plugins",
+    "cache",
+    "logs",
+    "mcp-oauth-locks",
+    "thread-writer-locks",
+)
+
+# T3 deletes these when they are real entries and replaces them with symlinks.
+REPLACEABLE_DIRS = {"mcp-oauth-locks", "thread-writer-locks"}
+
+# One stale symlink must not decide which home a seat is routed to.
+MIN_AGREEING_LINKS = 3
+
+SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm")
+
+
+@dataclass
+class Seat:
+    shadow: str
+    shared: str
+    label: str
+
+
+@dataclass
+class Report:
+    changed: int = 0
+    problems: int = 0
+
+    def change(self, message: str) -> None:
+        self.changed += 1
+        print(message)
+
+    def problem(self, message: str) -> None:
+        self.problems += 1
+        print(message, file=sys.stderr)
+
+
+def expand(path: str) -> str:
+    return os.path.abspath(os.path.expanduser(path))
+
+
+def settings_path() -> str:
+    return os.path.join(os.path.expanduser("~"), ".t3", "userdata", "settings.json")
+
+
+def shadow_root() -> str:
+    return os.path.join(os.path.expanduser("~"), ".codex-t3")
+
+
+def load_settings_seats(path: str) -> list[Seat]:
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    seats = []
+    instances = data.get("providerInstances") or {}
+    if not isinstance(instances, dict):
+        return seats
+    for instance_id, instance in instances.items():
+        if not isinstance(instance, dict) or instance.get("driver") != "codex":
+            continue
+        config = instance.get("config") or {}
+        if not isinstance(config, dict):
+            continue
+        raw_shadow = str(config.get("shadowHomePath") or "").strip()
+        if not raw_shadow:
+            continue
+        raw_shared = str(config.get("homePath") or "").strip() or "~/.codex"
+        label = str(instance.get("displayName") or instance_id)
+        seats.append(Seat(expand(raw_shadow), expand(raw_shared), label))
+    return seats
+
+
+def infer_shared_home(shadow: str) -> str | None:
+    votes: dict[str, int] = {}
+    try:
+        names = os.listdir(shadow)
+    except OSError:
+        return None
+    for name in names:
+        link = os.path.join(shadow, name)
+        if not os.path.islink(link):
+            continue
+        raw = os.readlink(link)
+        if not os.path.isabs(raw):
+            raw = os.path.abspath(os.path.join(shadow, raw))
+        raw = os.path.normpath(raw)
+        if os.path.basename(raw) != name:
+            continue
+        parent = os.path.dirname(raw)
+        votes[parent] = votes.get(parent, 0) + 1
+    if not votes:
+        return None
+    ranked = sorted(votes.items(), key=lambda item: item[1], reverse=True)
+    best_path, best_count = ranked[0]
+    second = ranked[1][1] if len(ranked) > 1 else 0
+    if best_count < MIN_AGREEING_LINKS or best_count == second:
+        return None
+    return best_path
+
+
+def discover_seats(explicit: list[Seat], use_settings: bool) -> list[Seat]:
+    seats: list[Seat] = []
+    seen: set[str] = set()
+
+    def add(seat: Seat) -> None:
+        key = os.path.realpath(seat.shadow) if os.path.exists(seat.shadow) else seat.shadow
+        if key in seen:
+            return
+        seen.add(key)
+        seats.append(seat)
+
+    for seat in explicit:
+        add(seat)
+    if explicit:
+        return seats
+
+    path = settings_path()
+    if use_settings and os.path.isfile(path):
+        try:
+            for seat in load_settings_seats(path):
+                add(seat)
+        except (OSError, json.JSONDecodeError, UnicodeError) as error:
+            print(f"could not read {path}: {error}", file=sys.stderr)
+            raise SystemExit(2)
+
+    root = shadow_root()
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            if name == "detached" or "-detached-" in name:
+                continue
+            shadow = os.path.join(root, name)
+            if not os.path.isdir(shadow) or os.path.islink(shadow):
+                continue
+            key = os.path.realpath(shadow)
+            if key in seen:
+                continue
+            shared = infer_shared_home(shadow)
+            if shared is None:
+                print(
+                    f"skip {shadow}: no shared home in settings and symlinks disagree",
+                    file=sys.stderr,
+                )
+                continue
+            add(Seat(shadow, shared, name))
+    return seats
+
+
+def same_target(link: str, expected: str) -> bool:
+    raw = os.readlink(link)
+    if not os.path.isabs(raw):
+        raw = os.path.abspath(os.path.join(os.path.dirname(link), raw))
+    raw = os.path.normpath(raw)
+    expected = os.path.normpath(expected)
+    if raw == expected:
+        return True
+    return os.path.realpath(raw) == os.path.realpath(expected)
+
+
+def describe(path: str) -> str:
+    if os.path.isdir(path) and not os.path.islink(path):
+        try:
+            count = len(os.listdir(path))
+        except OSError:
+            count = "?"
+        return f"directory ({count} entries)"
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = "?"
+    return f"file ({size} bytes)"
+
+
+class Quarantine:
+    def __init__(self, shadow: str, dry_run: bool) -> None:
+        self.shadow = shadow
+        self.dry_run = dry_run
+        self._dir: str | None = None
+
+    def directory(self) -> str:
+        if self._dir is not None:
+            return self._dir
+        root = shadow_root()
+        if not os.path.isdir(root):
+            root = os.path.dirname(self.shadow)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        base = os.path.join(root, "detached", os.path.basename(self.shadow), f"{stamp}-{os.getpid()}")
+        path = base
+        suffix = 2
+        while True:
+            try:
+                if self.dry_run:
+                    if os.path.exists(path):
+                        raise FileExistsError(path)
+                    break
+                os.makedirs(path, exist_ok=False)
+                break
+            except FileExistsError:
+                path = f"{base}-{suffix}"
+                suffix += 1
+        self._dir = path
+        return path
+
+    def move(self, path: str) -> str:
+        destination_dir = self.directory()
+        destination = os.path.join(destination_dir, os.path.basename(path))
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
+        if self.dry_run:
+            return destination
+        os.rename(path, destination)
+        return destination
+
+
+def link_names(shared: str) -> list[str]:
+    names = set(KNOWN_DIRS)
+    if os.path.isdir(shared):
+        for name in os.listdir(shared):
+            if name in PRIVATE or name in SHADOW_LOCAL or name in (".", ".."):
+                continue
+            names.add(name)
+    return sorted(names)
+
+
+def ensure_known_dir(shared: str, name: str, shadow_path: str, dry_run: bool, report: Report) -> bool:
+    """Return whether the shared path is a directory the shadow entry may link to."""
+    expected = os.path.join(shared, name)
+    if os.path.lexists(expected):
+        if os.path.isdir(expected):
+            return True
+        report.problem(f"leave shared {expected}: {name} must be a directory")
+        return False
+    shadow_has_real_copy = os.path.lexists(shadow_path) and not os.path.islink(shadow_path)
+    if shadow_has_real_copy and name not in REPLACEABLE_DIRS:
+        report.problem(
+            f"leave {shadow_path}: it is the only copy of {name}, and the shared home has no {name}"
+        )
+        return False
+    report.change(f"create directory {expected}")
+    if not dry_run:
+        os.makedirs(expected, exist_ok=True)
+    return True
+
+
+def sqlite_companions(database: str) -> list[str]:
+    """Real journal files that belong next to this database file."""
+    if os.path.islink(database) or not database.endswith(".sqlite"):
+        return []
+    found = []
+    for suffix in SQLITE_SIDECAR_SUFFIXES:
+        sidecar = database + suffix
+        if os.path.lexists(sidecar) and not os.path.islink(sidecar):
+            found.append(sidecar)
+    return found
+
+
+def restore_moves(moves: list[tuple[str, str]]) -> None:
+    for source, destination in reversed(moves):
+        if os.path.lexists(destination) and not os.path.lexists(source):
+            os.rename(destination, source)
+
+
+def replace_with_symlink(link: str, expected: str, dry_run: bool, report: Report, quarantine: Quarantine) -> None:
+    companions = sqlite_companions(link) if os.path.lexists(link) and not os.path.islink(link) else []
+    if os.path.islink(link):
+        old = os.readlink(link)
+        report.change(f"relink {link} -> {expected} (was {old})")
+        if dry_run:
+            return
+        os.unlink(link)
+        try:
+            os.symlink(expected, link)
+        except OSError:
+            os.symlink(old, link)
+            raise
+        return
+    if os.path.lexists(link):
+        kind = describe(link)
+        moves: list[tuple[str, str]] = []
+        try:
+            for path in [link, *companions]:
+                destination = quarantine.move(path)
+                moves.append((path, destination))
+                label = "sqlite journal" if path in companions else kind
+                report.change(f"quarantine {label} {path} -> {destination}")
+            report.change(f"link {link} -> {expected}")
+            if dry_run:
+                return
+            os.symlink(expected, link)
+        except OSError:
+            if not dry_run:
+                restore_moves(moves)
+            raise
+        return
+    report.change(f"link {link} -> {expected}")
+    if not dry_run:
+        os.symlink(expected, link)
+
+
+def warn_detached_journals(shadow: str, report: Report) -> None:
+    """A journal beside a database symlink is ambiguous. Leave it."""
+    try:
+        names = os.listdir(shadow)
+    except OSError as error:
+        report.problem(f"cannot list {shadow}: {error}")
+        return
+    for name in sorted(names):
+        if not name.endswith(SQLITE_SIDECAR_SUFFIXES):
+            continue
+        suffix = next(item for item in SQLITE_SIDECAR_SUFFIXES if name.endswith(item))
+        base = name[: -len(suffix)]
+        if not base.endswith(".sqlite"):
+            continue
+        sidecar = os.path.join(shadow, name)
+        database = os.path.join(shadow, base)
+        if os.path.islink(sidecar) or not os.path.lexists(sidecar) or not os.path.islink(database):
+            continue
+        report.problem(
+            f"leave {sidecar}: review this journal with its database before moving it"
+        )
+
+
+def repair_private(shadow: str, dry_run: bool, report: Report) -> None:
+    auth = os.path.join(shadow, "auth.json")
+    if os.path.islink(auth):
+        report.problem(
+            f"leave {auth}: T3 requires a real auth.json, and this one is a symlink to {os.readlink(auth)}"
+        )
+    for name in sorted(PRIVATE_UNLINK_IF_SYMLINK):
+        path = os.path.join(shadow, name)
+        if not os.path.islink(path):
+            continue
+        report.change(f"remove private symlink {path} (was {os.readlink(path)})")
+        if not dry_run:
+            os.unlink(path)
+
+
+def repair_seat(seat: Seat, dry_run: bool, report: Report) -> None:
+    print(f"\n{seat.label}")
+    print(f"  shadow {seat.shadow}")
+    print(f"  shared {seat.shared}")
+    if seat.shadow == seat.shared or os.path.realpath(seat.shadow) == os.path.realpath(seat.shared):
+        report.problem(f"skip {seat.label}: shadow home and shared home are the same path")
+        return
+    if not os.path.isdir(seat.shadow):
+        report.problem(f"skip {seat.label}: shadow home does not exist")
+        return
+    if not os.path.isdir(seat.shared):
+        report.problem(f"skip {seat.label}: shared home does not exist")
+        return
+
+    repair_private(seat.shadow, dry_run, report)
+    quarantine = Quarantine(seat.shadow, dry_run)
+    before = report.changed
+    names = link_names(seat.shared)
+    claimed: set[str] = set()
+    for name in names:
+        expected = os.path.join(seat.shared, name)
+        link = os.path.join(seat.shadow, name)
+        if name in claimed:
+            if os.path.islink(link) and same_target(link, expected):
+                continue
+            if not dry_run and os.path.lexists(link) and not os.path.islink(link):
+                continue
+            report.change(f"link {link} -> {expected}")
+            if not dry_run:
+                os.symlink(expected, link)
+            continue
+        shared_ready = os.path.isdir(expected) if name in KNOWN_DIRS else os.path.lexists(expected)
+        if name in KNOWN_DIRS and not shared_ready:
+            shared_ready = ensure_known_dir(seat.shared, name, link, dry_run, report)
+        if not shared_ready:
+            if name not in KNOWN_DIRS and os.path.lexists(link) and not os.path.islink(link):
+                report.problem(f"leave {link}: shared home has no {name}")
+            continue
+        if os.path.islink(link) and same_target(link, expected):
+            continue
+        for companion in sqlite_companions(link):
+            claimed.add(os.path.basename(companion))
+        try:
+            replace_with_symlink(link, expected, dry_run, report, quarantine)
+        except OSError as error:
+            report.problem(f"failed on {link}: {error}")
+    warn_detached_journals(seat.shadow, report)
+    if report.changed == before:
+        print("  already linked")
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Replace real files in a T3 Codex shadow home with symlinks to the shared home."
+    )
+    parser.add_argument("--dry-run", action="store_true", help="print the repairs without changing anything")
+    parser.add_argument("--shadow", help="shadow home to repair; requires --shared")
+    parser.add_argument("--shared", help="real CODEX_HOME that --shadow should link to")
+    parser.add_argument("--no-settings", action="store_true", help="do not read ~/.t3/userdata/settings.json")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    if bool(args.shadow) != bool(args.shared):
+        print("pass both --shadow and --shared, or neither", file=sys.stderr)
+        return 2
+    explicit = []
+    if args.shadow:
+        explicit.append(Seat(expand(args.shadow), expand(args.shared), os.path.basename(expand(args.shadow))))
+    try:
+        seats = discover_seats(explicit, use_settings=not args.no_settings)
+    except SystemExit as exit_error:
+        code = exit_error.code
+        return code if isinstance(code, int) else 2
+    if not seats:
+        print("no Codex shadow homes found", file=sys.stderr)
+        return 1
+
+    report = Report()
+    if args.dry_run:
+        print("dry run")
+    else:
+        print("Stop Codex and T3 for these seats before repairing. A running writer can keep the old lock.")
+    for seat in seats:
+        repair_seat(seat, args.dry_run, report)
+    print()
+    if report.changed:
+        verb = "would change" if args.dry_run else "changed"
+        print(f"{verb} {report.changed}")
+        if not args.dry_run:
+            print("Toggle each repaired Codex seat off and on so T3 creates it again.")
+    else:
+        print("nothing to change")
+    if report.problems and not report.changed:
+        return 1
+    if args.dry_run and report.changed:
+        return 1
+    if report.problems:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
