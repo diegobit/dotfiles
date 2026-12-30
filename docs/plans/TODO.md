@@ -9,13 +9,6 @@
 - [x] `done` **01 Shared launcher and contract tests** — [plan](completed/20260905-external-worker-01-launcher.md); depends on: none.
 - [x] `done` **02 Unified skill and discovery migration** — [plan](completed/20260905-external-worker-02-migration.md); depends on: 01.
 
-## Global visual description and summarization (`docdescribe`)
-
-[Design and shared contract](20260913-docdescribe-00-design.md)
-
-- [x] `done` **01 Core CLI and engine** — [plan](20260913-docdescribe-01-cli.md) — blocked by: none
-- [x] `done` **02 Skill integration and project adapter** — [plan](20260913-docdescribe-02-integration.md) — blocked by: 01
-
 ## Harness history lookup and resume
 
 [Design and shared contract](20260916-harness-history-00-design.md)

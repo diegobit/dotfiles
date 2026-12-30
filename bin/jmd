@@ -373,8 +373,8 @@ def from_html(path: str, key: str | None = None) -> str:
 
 
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]+-\d+")
-DEFAULT_BASE = "https://YOUR-SITE.atlassian.net"
 CRED_FILE = "~/.config/jmd/credentials"
+NO_BASE = f"jmd: no Jira address. Set JIRA_BASE_URL=https://YOUR-SITE.atlassian.net in {CRED_FILE} or the environment, or pass --base-url"
 
 
 def _load_credentials() -> dict[str, str]:
@@ -394,10 +394,13 @@ def _load_credentials() -> dict[str, str]:
     return creds
 
 
-def check_credentials(base: str, email: str | None, token: str | None) -> int:
+def check_credentials(base: str | None, email: str | None, token: str | None) -> int:
     """Confirm the token works, without needing an issue key."""
     if not (email and token):
         print(f"jmd: no credentials found in {CRED_FILE} (or env)", file=sys.stderr)
+        return 2
+    if not base:
+        print(NO_BASE, file=sys.stderr)
         return 2
     req = urllib.request.Request(f"{base.rstrip('/')}/rest/api/3/myself")
     auth = base64.b64encode(f"{email}:{token}".encode()).decode()
@@ -429,8 +432,8 @@ def main(argv: list[str] | None = None) -> int:
   jmd PROJ-123 --save             write 20261104-PROJ-123.md here
   jmd --check                      verify the stored credentials
 
-credentials, in order of precedence: --email/--token, environment, then
-~/.config/jmd/credentials holding JIRA_EMAIL= and JIRA_TOKEN= lines.
+credentials, in order of precedence: --base-url/--email/--token, environment, then
+~/.config/jmd/credentials holding JIRA_BASE_URL=, JIRA_EMAIL= and JIRA_TOKEN= lines.
 """,
     )
     ap.add_argument("source", nargs="?", help="issue key, or path to an exported .doc/.html")
@@ -450,7 +453,7 @@ credentials, in order of precedence: --email/--token, environment, then
     a = ap.parse_args(argv)
 
     creds = _load_credentials()
-    base = a.base_url or os.environ.get("JIRA_BASE_URL") or creds.get("JIRA_BASE_URL") or DEFAULT_BASE
+    base = a.base_url or os.environ.get("JIRA_BASE_URL") or creds.get("JIRA_BASE_URL")
     email = a.email or os.environ.get("JIRA_EMAIL") or creds.get("JIRA_EMAIL")
     token = a.token or os.environ.get("JIRA_TOKEN") or creds.get("JIRA_TOKEN")
 
@@ -473,11 +476,14 @@ credentials, in order of precedence: --email/--token, environment, then
                 f"  create an API token at https://id.atlassian.com/manage-profile/security/api-tokens\n"
                 f"  then put it in {CRED_FILE}:\n"
                 "    mkdir -p ~/.config/jmd\n"
-                "    printf 'JIRA_EMAIL=%s\\nJIRA_TOKEN=%s\\n' \"$EMAIL\" \"$TOKEN\" > ~/.config/jmd/credentials\n"
+                "    printf 'JIRA_BASE_URL=%s\\nJIRA_EMAIL=%s\\nJIRA_TOKEN=%s\\n' \"$BASE_URL\" \"$EMAIL\" \"$TOKEN\" > ~/.config/jmd/credentials\n"
                 "    chmod 600 ~/.config/jmd/credentials\n"
                 f"  or pass an exported file instead:  jmd ~/Downloads/{src}.doc",
                 file=sys.stderr,
             )
+            return 2
+        if not base:
+            print(NO_BASE, file=sys.stderr)
             return 2
         md = from_api(src, base, email, token)
     else:
