@@ -41,7 +41,7 @@ source $HOMEBREW_PREFIX/Caskroom/gcloud-cli/latest/google-cloud-sdk/path.fish.in
 # zoxide (command `j`)
 zoxide init fish --cmd z | source
 
-# try: https://github.com/tobi/try
+# try: https://github.com/tobi/try-blood
 set -gx TRY_PATH ~/code/hack
 
 # fzf
@@ -94,9 +94,13 @@ if status is-interactive
     alias grep='grep --color=auto'
 
     # TRY
+    # Needs the `try` binary (0.5+) from https://github.com/tobi/try-blood/releases
     function __try_cd
-        set -l cmd (/usr/bin/env ruby ~/.local/try.rb cd --path "$argv[1]" $argv[2..-1] 2>/dev/tty | string collect)
-        test $status -eq 0; and eval "$cmd"; or echo "$cmd"
+        set -l script
+        command try exec --script-fd=3 --path "$argv[1]" $argv[2..-1] 3>| read -z script
+        set -l rc $pipestatus[1]
+        test "$rc" -eq 0; or return $rc
+        test -z "$script"; or eval "$script"
     end
 
     function trywork
