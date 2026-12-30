@@ -328,5 +328,6 @@
         "**/.forgejo/workflows/*.yaml"
     ],
     "chat.disableAIFeatures": true,
-    "task.allowAutomaticTasks": "on"
+    "task.allowAutomaticTasks": "on",
+    "security.promptForRemoteFileProtocolHandling": false
 }
