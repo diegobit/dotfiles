@@ -7,18 +7,13 @@
   "permissions": {
     "allow": [
       "Bash(grep -E \"\\\\.xml$|\\\\.java$|pom|Dockerfile\")",
-      "Bash(grep -r \"CREATE\\\\|CREATE TABLE\" /path/to/project/backend/src/main/resources/db/changelog/*.xml)",
-      "Bash(grep -n \"createTable\" /path/to/project/backend/src/main/resources/db/changelog/*.xml)",
       "Bash(git config:*)",
-      "Bash(grep -r \"postgres\\\\|postgresql\\\\|database\\\\|sql\" /path/to/project/backend/src/main/resources/application*.properties)",
       "Bash(xargs cat:*)",
       "Bash(find:*)",
       "Bash(git:*)",
       "Bash(./mvnw clean:*)",
       "Bash(pnpm run:*)",
-      "Bash(grep:*)",
-      "Bash(ls -la /path/to/project/backend/src/main/resources/db/changelog/*.xml)",
-      "Bash(ls -1 /path/to/project/backend/src/main/java/com/example/app/services/*.java)"
+      "Bash(grep:*)"
     ],
     "deny": [
       "mcp__raindrop__delete_collections",
