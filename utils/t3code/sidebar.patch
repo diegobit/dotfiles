@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..4702b428 100644
+index 32047c88..8f4023f2 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -252,10 +252,11 @@ index 32047c88..4702b428 100644
 +          `button[data-sidebar-row="group:${section}:shared-group"]`,
 +        )!;
 +      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
-+      expect(heading("snoozed").querySelector("[data-group-preview]")?.textContent).toMatch(
-+        /^snoozed-/,
-+      );
-+      expect(heading("snoozed").style.height).toBe("4.875rem");
++      expect(heading("snoozed").childElementCount).toBe(2);
++      expect(heading("snoozed").textContent).not.toContain("snoozed-");
++      expect(
++        heading("snoozed").querySelector("[data-group-preview]")?.classList.contains("italic"),
++      ).toBe(true);
 +      const header = heading("snoozed").querySelector("[data-group-heading]")!;
 +      expect(header).toBe(heading("snoozed").firstElementChild);
 +      expect(header.querySelector(".lucide-chevron-down")).not.toBeNull();
@@ -280,9 +281,8 @@ index 32047c88..4702b428 100644
 +        expect(heading("active").firstElementChild?.hasAttribute("data-group-heading")).toBe(true);
 +      }
 +      expect(heading("active").textContent?.includes("Working")).toBe(!selected);
-+      expect(heading("active").querySelector("[data-group-preview]")?.textContent).toBe(
-+        selected ? undefined : "active-2",
-+      );
++      expect(heading("active").childElementCount).toBe(selected ? 1 : 2);
++      expect(heading("active").textContent).not.toContain("active-2");
 +    },
 +  );
  });
@@ -474,7 +474,7 @@ index f50ab051..82ea191f 100644
 +    .flatMap((block) => block.members);
 +}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e10970..b450d00a 100644
+index 51e10970..4500928b 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -52,7 +52,11 @@ import {
@@ -516,15 +516,7 @@ index 51e10970..b450d00a 100644
  import {
    composerDraftHasUserContent,
    DraftId,
-@@ -301,6 +306,7 @@ import {
- import {
-   draftTerminalLabel,
-   SidebarDraftBlock,
-+  draftCardHeightRem,
-   useDraftTerminalLabels,
-   useSidebarDrafts,
- } from "./sidebar/SidebarDraftBlock";
-@@ -483,11 +489,10 @@ function deriveSidebarReorderKeys(input: {
+@@ -483,11 +488,10 @@ function deriveSidebarReorderKeys(input: {
    const activeKeysById = new Map<string, string | null>(
      input.threads.map((thread) => [threadShellKey(thread), thread.activeOrderKey ?? null] as const),
    );
@@ -540,7 +532,7 @@ index 51e10970..b450d00a 100644
      activeKeysById.set(threadShellKey(thread), key);
    }
    const reorderableKeys = new Set<string>();
-@@ -816,6 +821,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -816,6 +820,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
              };
            },
    });
@@ -555,7 +547,7 @@ index 51e10970..b450d00a 100644
    const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
      threads: partition.visibleThreads,
      serverConfigs,
-@@ -833,9 +846,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -833,9 +845,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
      draggableThreadKeys,
      activeThreads:
        optimisticDrop?.section !== "active" || optimisticDrop.order === null
@@ -567,7 +559,7 @@ index 51e10970..b450d00a 100644
              preferredIds: optimisticDrop.order,
              getId: threadShellKey,
            }),
-@@ -1139,6 +1152,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1139,6 +1151,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
@@ -575,7 +567,7 @@ index 51e10970..b450d00a 100644
    const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
-@@ -3662,6 +3676,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3662,6 +3675,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        handleThreadContextMenu(threadRef, position, source, true),
    );
  
@@ -607,7 +599,7 @@ index 51e10970..b450d00a 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
    useEffect(() => {
      const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
-@@ -3669,6 +3708,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3669,6 +3707,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          return;
        }
        if (isInsideKeybindingCapture(event.target)) return;
@@ -615,7 +607,7 @@ index 51e10970..b450d00a 100644
        const command = resolveShortcutCommand(event, keybindings, {
          platform: navigator.platform,
          matchCommand: (candidate) =>
-@@ -3718,6 +3758,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3718,6 +3757,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    }, [
      draftIdByRowKey,
@@ -623,7 +615,7 @@ index 51e10970..b450d00a 100644
      keybindings,
      navigateToDraft,
      navigateToThread,
-@@ -3739,6 +3780,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3739,6 +3779,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
  
    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
    const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
@@ -636,7 +628,7 @@ index 51e10970..b450d00a 100644
    const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
      hasEnvironmentFilter,
      scopeGroups.length,
-@@ -3816,6 +3863,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3816,6 +3862,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                projectScope={
                  <SidebarProjectScopeMenu
                    triggerRef={projectScopeTriggerRef}
@@ -644,7 +636,7 @@ index 51e10970..b450d00a 100644
                    environments={environments}
                    excludedEnvironmentIds={excludedEnvironmentIds}
                    onChangeEnvironmentFilter={changeEnvironmentFilter}
-@@ -3847,32 +3895,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3847,32 +3894,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                searchHighlight={searchHighlight}
                onClearSearch={clearThreadSearch}
              />
@@ -731,7 +723,7 @@ index 51e10970..b450d00a 100644
                </div>
              ) : null}
            </SidebarGroup>
-@@ -4070,15 +4146,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4070,15 +4145,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        const isCard =
                          section === "active" || section === "pinned" || section === "working";
                        const outline = outlines.get(threadKey);
@@ -754,7 +746,7 @@ index 51e10970..b450d00a 100644
                        return (
                          <MemoSortableThreadRow
                            key={threadKey}
-@@ -4102,6 +4176,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4102,6 +4175,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                : null
                            }
                            activeGroup={outline?.active}
@@ -762,11 +754,10 @@ index 51e10970..b450d00a 100644
                            groupTint={
                              groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                            }
-@@ -4213,6 +4288,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4213,6 +4287,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          items.push(
                            <SidebarThreadGroup
                              key={outline.id}
-+                            cardHeightRem={draftCardHeightRem(rowLayout)}
 +                            summaryContext={(thread) =>
 +                              projectDisplayNameByKey.get(
 +                                `${thread.environmentId}:${thread.projectId}`,
@@ -1178,7 +1169,7 @@ index 9905562a..f7e55eee 100644
              visible.context && props.usage.contextWindow ? (
                <ThreadDetailsContext usage={props.usage.contextWindow} />
 diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
-index d075aa79..33eb13a5 100644
+index d075aa79..40017817 100644
 --- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 +++ b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 @@ -33,7 +33,6 @@ import {
@@ -1189,15 +1180,6 @@ index d075aa79..33eb13a5 100644
    JUMP_HINT_SLOT_CLASS_NAME,
    JumpHintBadge,
    sidebarCardHeightRem,
-@@ -45,7 +44,7 @@ import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayou
-  * As tall as a thread card with something for every item on the layout, but never shorter than the
-  * draft's own two lines (header and preview).
-  */
--function draftCardHeightRem(layout: SidebarRowLayout): number {
-+export function draftCardHeightRem(layout: SidebarRowLayout): number {
-   const titleLine =
-     (["top", "middle", "bottom"] as const).find((line) =>
-       layout[line].some((token) => token.id === "title"),
 @@ -230,8 +229,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
          className={cn(
            "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -1596,7 +1578,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..84e929f5 100644
+index 9fe3b4e1..d4950d37 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1666,7 +1648,7 @@ index 9fe3b4e1..84e929f5 100644
      }
    }
    return best;
-@@ -243,7 +251,86 @@ export function useSidebarOutlines(input: {
+@@ -243,7 +251,85 @@ export function useSidebarOutlines(input: {
    };
  }
  
@@ -1749,11 +1731,10 @@ index 9fe3b4e1..84e929f5 100644
 +
  export function SidebarThreadGroup(props: {
 +  summaryContext: (thread: Thread) => string | null;
-+  cardHeightRem: number;
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -312,8 +399,10 @@ export function SidebarThreadGroup(props: {
+@@ -312,8 +398,10 @@ export function SidebarThreadGroup(props: {
      if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
    };
    const sharedWake = props.outline.sharedWakeAt;
@@ -1765,7 +1746,7 @@ index 9fe3b4e1..84e929f5 100644
    );
    const headingStatus = localLastVisitedAtById
      ? resolveHeadingStatus(members, localLastVisitedAtById)
-@@ -321,6 +410,33 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +409,32 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1778,10 +1759,9 @@ index 9fe3b4e1..84e929f5 100644
 +          : latest,
 +      ))
 +    : null;
-+  const showSummary = showPreview && props.cardHeightRem >= 78 / 16;
 +  // Lead with the preview's project, even when a priority status changes the preview.
 +  const projects = new Map<string, string>();
-+  if (showSummary) {
++  if (showPreview) {
 +    const recent = [...members].sort((a, b) =>
 +      (resolveThreadActivityTimestamp(b) ?? "").localeCompare(
 +        resolveThreadActivityTimestamp(a) ?? "",
@@ -1799,7 +1779,7 @@ index 9fe3b4e1..84e929f5 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +466,16 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +464,14 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1812,8 +1792,6 @@ index 9fe3b4e1..84e929f5 100644
 -          ),
 +        "group/thread-group relative flex shrink-0 list-none items-center",
 +        "py-0.5",
-+        showPreview &&
-+          "after:pointer-events-none after:absolute after:start-3 after:top-10 after:bottom-2.5 after:border-s after:border-sidebar-foreground/20",
 +        !collapsed &&
 +          "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md before:border-x before:border-t before:border-sidebar-foreground/[0.07]",
 +        !collapsed &&
@@ -1823,17 +1801,13 @@ index 9fe3b4e1..84e929f5 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -388,73 +507,102 @@ export function SidebarThreadGroup(props: {
-         data-sidebar-parent={
-           section === "active" || section === "pinned" ? undefined : `shelf:${section}`
-         }
-+        style={showPreview ? { height: props.cardHeightRem + "rem" } : undefined}
-         aria-expanded={!collapsed}
+@@ -392,69 +507,95 @@ export function SidebarThreadGroup(props: {
          onClick={props.onToggle}
          className={cn(
            // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
 -          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 +          "flex min-w-0 flex-1 flex-col items-stretch cursor-pointer rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
++          showPreview && "pt-2 pb-1.5 gap-0.5",
            active
              ? "text-sidebar-foreground"
              : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
@@ -1875,18 +1849,19 @@ index 9fe3b4e1..84e929f5 100644
 -            <span className="sr-only">{gt`Pull requests: ${{ count: pullRequestLabel }}`}</span>
 -          </span>
 -        ) : null}
--        <span
+         <span
 -          className={cn(
 -            "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
 -            menuOpen && "not-any-pointer-coarse:opacity-0",
 -          )}
--        >
++          data-group-heading=""
++          className={cn("flex shrink-0 min-w-0 items-center gap-2", showPreview ? "h-5" : "h-9")}
+         >
 -          {status ? (
 -            <>
 -              <TopStatusIcon
 -                icon={status.icon}
 -                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
-+        <span data-group-heading="" className="flex h-9 shrink-0 min-w-0 items-center gap-2">
 +          <ChevronDownIcon
 +            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
 +          />
@@ -1932,16 +1907,19 @@ index 9fe3b4e1..84e929f5 100644
 +          ) : null}
 +          <span
 +            className={cn(
-+              "flex min-w-5 rounded-full bg-sidebar-foreground/10 px-1.5 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
++              "flex shrink-0 justify-center whitespace-nowrap text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
 +              menuOpen && "not-any-pointer-coarse:opacity-0",
 +            )}
 +          >
 +            {members.length}
-+            {props.outline.partial ? "+" : null}
++            {props.outline.partial ? "+" : null} chat
 +          </span>
          </span>
-+        {showSummary && (
-+          <span className="relative flex h-5 shrink-0 ps-6 min-w-0 items-center text-xs font-normal text-secondary-label/80">
++        {showPreview && (
++          <span
++            data-group-preview=""
++            className="relative flex h-4 shrink-0 ps-5 min-w-0 items-center text-xs font-normal italic text-secondary-label/80"
++          >
 +            {projectNames.length > 1 ? (
 +              <GroupProjects
 +                keys={Array.from(projects.keys())}
@@ -1954,7 +1932,7 @@ index 9fe3b4e1..84e929f5 100644
 +              </span>
 +            )}
 +            {status ? (
-+              <span className="ms-auto flex min-w-0 items-center gap-1 ps-2">
++              <span className="ms-auto flex min-w-0 items-center gap-1 ps-2 not-italic">
 +                <TopStatusIcon
 +                  icon={status.icon}
 +                  className={status.icon === "waiting" ? "text-info-foreground" : status.className}
@@ -1962,7 +1940,7 @@ index 9fe3b4e1..84e929f5 100644
 +                <span className="truncate">{status.label}</span>
 +              </span>
 +            ) : (
-+              <span className="ms-auto shrink-0 ps-2 tabular-nums">
++              <span className="ms-auto shrink-0 ps-2 tabular-nums not-italic">
 +                {summaryThread && (
 +                  <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(summaryThread)} />
 +                )}
@@ -1970,19 +1948,10 @@ index 9fe3b4e1..84e929f5 100644
 +            )}
 +          </span>
 +        )}
-+        {summaryThread && (
-+          <span
-+            data-group-preview=""
-+            dir="auto"
-+            className="mt-0.5 block h-4 ps-6 shrink-0 truncate text-xs font-normal text-sidebar-foreground/65"
-+          >
-+            {summaryThread.title}
-+          </span>
-+        )}
        </button>
        <Menu
          open={menuOpen}
-@@ -469,7 +617,7 @@ export function SidebarThreadGroup(props: {
+@@ -469,7 +610,7 @@ export function SidebarThreadGroup(props: {
          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
          <span
            className={cn(
