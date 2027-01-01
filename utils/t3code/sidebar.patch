@@ -1595,7 +1595,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..beb3a02e 100644
+index 9fe3b4e1..c2da724e 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1748,7 +1748,7 @@ index 9fe3b4e1..beb3a02e 100644
 +                  data-chat-icon={thread.id}
 +                  className={cn(
 +                    "flex h-full w-[14px] shrink-0 items-center",
-+                    bright ? "opacity-100" : "opacity-40 grayscale",
++                    bright ? "opacity-100" : "opacity-50 grayscale",
 +                  )}
 +                />
 +              }
