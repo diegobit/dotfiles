@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..ab9ed28c 100644
+index 32047c88..0396a695 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -111,7 +111,7 @@ index 32047c88..ab9ed28c 100644
  // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
  describe("sidebar numbered jumps", () => {
    it("numbers the unsent draft at the top before the threads below it", async () => {
-@@ -1630,69 +1696,133 @@ describe("sidebar thread card layout", () => {
+@@ -1630,69 +1696,146 @@ describe("sidebar thread card layout", () => {
  
  describe("sidebar thread group collapse", () => {
    // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
@@ -169,7 +169,18 @@ index 32047c88..ab9ed28c 100644
 +        },
 +        { ...thread("snoozed-1", true), latestUserMessageAt: "2026-03-01T00:00:00.000Z" },
 +        { ...thread("snoozed-3", true), projectId: other.id },
-+        thread("snoozed-2", true),
++        {
++          ...thread("snoozed-2", true),
++          lastVisitedAt: "2026-02-01T00:00:00.000Z",
++          latestRun: {
++            runId: RunId.make("run-snoozed"),
++            status: "completed" as const,
++            requestedAt: "2026-06-20T00:00:00.000Z",
++            startedAt: "2026-06-20T00:00:00.000Z",
++            completedAt: "2026-06-20T00:01:00.000Z",
++            assistantMessageId: null,
++          },
++        },
 +      ]);
 +      vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
 +      const routeThreadRef = selected
@@ -265,6 +276,8 @@ index 32047c88..ab9ed28c 100644
 +      expect(
 +        Array.from(icons(), (icon) => icon.getAttribute("aria-label")?.split(" · ")[0]).sort(),
 +      ).toEqual(["hack", "t3code", "t3code"]);
++      // An unread chat set aside stays grey.
++      for (const icon of icons()) expect(icon.classList.contains("grayscale")).toBe(true);
 +      projects.style.width = "45px";
 +      await expect.poll(() => icons().length).toBe(1);
 +      expect(projects.textContent).toContain("+2");
@@ -304,7 +317,7 @@ index 32047c88..ab9ed28c 100644
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1709,6 +1839,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1852,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -312,7 +325,7 @@ index 32047c88..ab9ed28c 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1857,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1870,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1595,7 +1608,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..c2da724e 100644
+index 9fe3b4e1..ebec159f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1678,7 +1691,7 @@ index 9fe3b4e1..c2da724e 100644
      }
    }
    return best;
-@@ -243,7 +253,112 @@ export function useSidebarOutlines(input: {
+@@ -243,7 +253,116 @@ export function useSidebarOutlines(input: {
    };
  }
  
@@ -1692,11 +1705,14 @@ index 9fe3b4e1..c2da724e 100644
 +  members,
 +  context,
 +  visited,
++  muted,
 +  disabled,
 +}: {
 +  members: readonly Thread[];
 +  context: SummaryContext;
 +  visited: Readonly<Record<string, string>>;
++  /** Snoozed and Settled are set aside, so their icons stay grey even when unread. */
++  muted: boolean;
 +  disabled: boolean;
 +}) {
 +  const box = useRef<HTMLSpanElement>(null);
@@ -1733,7 +1749,8 @@ index 9fe3b4e1..c2da724e 100644
 +            lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, visited[key]),
 +          };
 +          const status = resolveThreadListRowStatus(row);
-+          const bright = status === "working" || status === "preparing" || hasUnseenCompletion(row);
++          const bright =
++            !muted && (status === "working" || status === "preparing" || hasUnseenCompletion(row));
 +          const info = context(thread);
 +          const title = label(thread, info);
 +          return (
@@ -1791,7 +1808,7 @@ index 9fe3b4e1..c2da724e 100644
    outline: Outline;
    canEdit: boolean;
    canSettle: boolean;
-@@ -312,8 +427,10 @@ export function SidebarThreadGroup(props: {
+@@ -312,8 +431,10 @@ export function SidebarThreadGroup(props: {
      if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
    };
    const sharedWake = props.outline.sharedWakeAt;
@@ -1803,7 +1820,7 @@ index 9fe3b4e1..c2da724e 100644
    );
    const headingStatus = localLastVisitedAtById
      ? resolveHeadingStatus(members, localLastVisitedAtById)
-@@ -321,6 +438,11 @@ export function SidebarThreadGroup(props: {
+@@ -321,6 +442,11 @@ export function SidebarThreadGroup(props: {
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
@@ -1815,7 +1832,7 @@ index 9fe3b4e1..c2da724e 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +472,14 @@ export function SidebarThreadGroup(props: {
+@@ -350,13 +476,14 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
@@ -1837,7 +1854,7 @@ index 9fe3b4e1..c2da724e 100644
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
        )}
        style={{
-@@ -391,70 +514,76 @@ export function SidebarThreadGroup(props: {
+@@ -391,70 +518,77 @@ export function SidebarThreadGroup(props: {
          aria-expanded={!collapsed}
          onClick={props.onToggle}
          className={cn(
@@ -1961,13 +1978,14 @@ index 9fe3b4e1..c2da724e 100644
 +            members={members}
 +            context={props.summaryContext}
 +            visited={localLastVisitedAtById}
++            muted={snoozed || settled}
 +            disabled={isDragging || menuOpen}
 +          />
 +        )}
        </button>
        <Menu
          open={menuOpen}
-@@ -466,10 +595,10 @@ export function SidebarThreadGroup(props: {
+@@ -466,10 +600,10 @@ export function SidebarThreadGroup(props: {
            setMenuOpen(open);
          }}
        >
