@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c88..d1336e7e 100644
+index 32047c88..ab9ed28c 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -157,7 +157,7 @@ describe("sidebar header new thread", () => {
@@ -111,7 +111,7 @@ index 32047c88..d1336e7e 100644
  // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
  describe("sidebar numbered jumps", () => {
    it("numbers the unsent draft at the top before the threads below it", async () => {
-@@ -1630,69 +1696,130 @@ describe("sidebar thread card layout", () => {
+@@ -1630,69 +1696,133 @@ describe("sidebar thread card layout", () => {
  
  describe("sidebar thread group collapse", () => {
    // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
@@ -292,8 +292,11 @@ index 32047c88..d1336e7e 100644
 +          )
 +          .toBe(true);
 +        expect(
-+          strip.querySelector('[data-chat-icon="active-1"]')?.classList.contains("opacity-60"),
++          strip.querySelector('[data-chat-icon="active-1"]')?.classList.contains("grayscale"),
 +        ).toBe(true);
++        expect(
++          strip.querySelector('[data-chat-icon="active-2"]')?.classList.contains("grayscale"),
++        ).toBe(false);
 +      }
 +      expect(heading("active").textContent).not.toContain("active-2");
 +    },
@@ -301,7 +304,7 @@ index 32047c88..d1336e7e 100644
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1709,6 +1836,7 @@ describe("sidebar thread group rows", () => {
+@@ -1709,6 +1839,7 @@ describe("sidebar thread group rows", () => {
      const activeProject = project("active");
      vi.mocked(useProjects).mockReturnValue([activeProject]);
      vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -309,7 +312,7 @@ index 32047c88..d1336e7e 100644
        makeThreadFixture({
          environmentId: activeProject.environmentId,
          projectId: activeProject.id,
-@@ -1726,9 +1854,20 @@ describe("sidebar thread group rows", () => {
+@@ -1726,9 +1857,20 @@ describe("sidebar thread group rows", () => {
        </SidebarProvider>,
      );
      const groupedRow = () =>
@@ -1592,7 +1595,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..06be20b7 100644
+index 9fe3b4e1..beb3a02e 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1745,7 +1748,7 @@ index 9fe3b4e1..06be20b7 100644
 +                  data-chat-icon={thread.id}
 +                  className={cn(
 +                    "flex h-full w-[14px] shrink-0 items-center",
-+                    bright ? "opacity-100" : "opacity-60",
++                    bright ? "opacity-100" : "opacity-40 grayscale",
 +                  )}
 +                />
 +              }
