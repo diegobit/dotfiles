@@ -1608,7 +1608,7 @@ index 9c1e0b62..bdc7b3ad 100644
 +  );
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e1..ebec159f 100644
+index 9fe3b4e1..3379f2d1 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -1832,28 +1832,23 @@ index 9fe3b4e1..ebec159f 100644
    const pullRequestCount = threadGroupPullRequestCount(members);
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
-@@ -350,13 +476,14 @@ export function SidebarThreadGroup(props: {
+@@ -350,11 +476,12 @@ export function SidebarThreadGroup(props: {
        ref={setNodeRef}
        // The gap above is padding: the drag preview sums row heights and ignores margins.
        className={cn(
 -        "group/thread-group relative flex h-9 shrink-0 list-none items-center pt-1",
 -        props.tint &&
--          cn(
--            "isolate before:absolute before:inset-x-0 before:top-1 before:bottom-0 before:-z-10 before:rounded-t-md",
--            collapsed && "before:rounded-b-md",
--            projectIconTintClassName(props.tint),
--          ),
 +        "group/thread-group relative flex shrink-0 list-none items-center",
 +        "py-0.5",
 +        !collapsed &&
-+          "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md before:border-x before:border-t before:border-sidebar-foreground/[0.07]",
-+        !collapsed &&
-+          (props.tint
-+            ? projectIconTintClassName(props.tint)
-+            : "before:bg-sidebar-foreground/[0.035]"),
++          props.tint &&
+           cn(
+-            "isolate before:absolute before:inset-x-0 before:top-1 before:bottom-0 before:-z-10 before:rounded-t-md",
+-            collapsed && "before:rounded-b-md",
++            "isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:top-0.5 before:bottom-0 before:-z-10 before:rounded-t-md",
+             projectIconTintClassName(props.tint),
+           ),
          dragging && "z-20 rounded-md bg-sidebar shadow-lg",
-       )}
-       style={{
 @@ -391,70 +518,77 @@ export function SidebarThreadGroup(props: {
          aria-expanded={!collapsed}
          onClick={props.onToggle}
@@ -1999,7 +1994,7 @@ index 9fe3b4e1..ebec159f 100644
            )}
          >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100eff..fad0273f 100644
+index c0100eff..20645ab5 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -590,9 +590,6 @@ type SortableThreadRowBag = Pick<
@@ -2094,7 +2089,7 @@ index c0100eff..fad0273f 100644
      </div>
    );
    const titleLineItems = renderLine("middle", tokensFor("middle"));
-@@ -1880,6 +1880,41 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1880,6 +1880,40 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    })}rem`;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
@@ -2104,14 +2099,13 @@ index c0100eff..fad0273f 100644
 +    // A dragged row sits at the depth the drop gives it.
 +    (props.dragInGroup ?? grouped) && "ps-5",
 +    grouped && "relative",
-+    // Span the 1px list gap so the frame continues from the heading to the last member.
++    // Span the 1px list gap so the tint continues from the heading to the last member.
 +    framed &&
++      props.groupTint &&
 +      cn(
-+        "pe-1 isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10 before:border-x before:border-sidebar-foreground/[0.07]",
-+        props.lastInGroup && "before:rounded-b-md before:border-b",
-+        props.groupTint
-+          ? projectIconTintClassName(props.groupTint)
-+          : "before:bg-sidebar-foreground/[0.035]",
++        "pe-1 isolate before:pointer-events-none before:opacity-50 before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
++        props.lastInGroup && "before:rounded-b-md",
++        projectIconTintClassName(props.groupTint),
 +      ),
 +  );
 +  const connector =
@@ -2136,7 +2130,7 @@ index c0100eff..fad0273f 100644
    if (variant !== "card") {
      const outline = variant === "outline";
      const multiline = variant === "folder-multiline" || outline;
-@@ -1913,38 +1948,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1913,38 +1947,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          {...(fileDropHandlers ?? {})}
          className={cn(
            "list-none",
@@ -2178,7 +2172,7 @@ index c0100eff..fad0273f 100644
          <ThreadHoverCardTrigger
            card={detailsTooltip}
            disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
-@@ -1967,7 +1976,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1967,7 +1975,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                aria-busy={isRegeneratingTitle || undefined}
                className={cn(
                  rowSurfaceClassName,
@@ -2187,7 +2181,7 @@ index c0100eff..fad0273f 100644
                  multiline
                    ? "flex flex-col justify-center px-2.5 py-1.5"
                    : "flex h-9 items-center gap-2.5 px-2.5",
-@@ -2004,7 +2013,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2004,7 +2012,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                </span>
              )}
              {outline && shows("projectIcon") ? projectFavicon : null}
@@ -2195,7 +2189,7 @@ index c0100eff..fad0273f 100644
              {title}
              {outline ? (
                // The title keeps most of the line: a long machine name truncates first.
-@@ -2014,6 +2022,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2014,6 +2021,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              ) : multiline ? (
                titleLineItems
              ) : null}
@@ -2203,7 +2197,7 @@ index c0100eff..fad0273f 100644
              {pinIndicator}
              {hostPressureIcon}
              {multiline || !shows("terminals") ? null : terminalStatusIcon}
-@@ -2180,12 +2189,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2180,12 +2188,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
        // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
        className={cn(
@@ -2220,7 +2214,7 @@ index c0100eff..fad0273f 100644
        <ThreadHoverCardTrigger
          card={detailsTooltip}
          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
-@@ -2200,7 +2211,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2200,7 +2210,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              aria-current={accessibility.current}
              data-testid="sidebar-row-card"
              aria-busy={isRegeneratingTitle || undefined}
@@ -2230,7 +2224,7 @@ index c0100eff..fad0273f 100644
              onClick={handleClick}
              onPointerEnter={intentPrefetch.onPointerEnter}
              onPointerLeave={intentPrefetch.onPointerLeave}
-@@ -2234,7 +2246,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2234,7 +2245,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  LINE_BADGE_ROOM_CLASS_NAME,
                )}
              >
@@ -2238,7 +2232,7 @@ index c0100eff..fad0273f 100644
                {renderLine("top", topTokens.slice(0, leadingTopTokens))}
                {/* Left of the status slot, the pin would slide when hover swaps the
                    label for the wider row controls. */}
-@@ -2242,6 +2253,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2242,6 +2252,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {hostPressureIcon}
                {renderLine("top", topTokens.slice(leadingTopTokens))}
              </div>
@@ -2246,7 +2240,7 @@ index c0100eff..fad0273f 100644
              {sortable?.isDragging ? (
                dragDestination
              ) : (
-@@ -2281,7 +2293,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2281,7 +2292,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        snoozeMenuOpen && "pointer-events-auto static opacity-100",
                      )}
                    >
@@ -2255,7 +2249,7 @@ index c0100eff..fad0273f 100644
                        <SharedTooltipTrigger
                          render={
                            <button
-@@ -2352,6 +2364,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2352,6 +2363,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                )}
              >
                {titleLineItems}
@@ -2263,7 +2257,7 @@ index c0100eff..fad0273f 100644
              </div>
            )}
            {metaLine}
-@@ -2525,7 +2538,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2525,7 +2537,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
              className={cn(
                "group/sidebar-row flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm outline-none",
                props.isHighlighted || props.isRouteActive
